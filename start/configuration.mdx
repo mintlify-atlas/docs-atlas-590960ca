@@ -1,0 +1,426 @@
+---
+title: 'Configuring InvenTree: config.yaml & Environment Variables'
+description: 'Set up InvenTree with config.yaml or environment variables. Covers database, email, secret key, allowed hosts, file storage, and caching.'
+---
+
+InvenTree reads its system configuration from two sources: the `config.yaml` file and environment variables. You configure these settings once before starting the server, and they control how InvenTree connects to its database, sends email, stores files, and handles authentication.
+
+<Note>
+  Environment variables take priority over values in `config.yaml`. This makes environment variables useful for overriding specific settings without editing the file directly, and is the standard approach in Docker deployments.
+</Note>
+
+## The config.yaml file
+
+InvenTree looks for `config.yaml` in the following locations, in order:
+
+1. The path specified by the `INVENTREE_CONFIG_FILE` environment variable
+2. The same directory as the InvenTree source code
+
+If no configuration file is found on first run, a default file is created automatically from the built-in template.
+
+<Tip>
+  The InvenTree server reports the path where it expects the configuration file when it boots.
+</Tip>
+
+### Minimal config.yaml
+
+The following is a minimal configuration sufficient for a working PostgreSQL-backed installation:
+
+```yaml
+# Database connection
+database:
+  engine: postgresql
+  name: inventree
+  user: myuser
+  password: mypassword
+  host: localhost
+  port: 5432
+
+# Site URL (required)
+site_url: 'https://inventree.example.com'
+
+# File storage
+media_root: '/home/inventree/data/media'
+static_root: '/home/inventree/data/static'
+backup_dir: '/home/inventree/data/backup'
+
+# Security
+debug: False
+```
+
+---
+
+## Configuration reference
+
+<AccordionGroup>
+  <Accordion title="Database">
+    InvenTree supports PostgreSQL (recommended for production), MySQL/MariaDB, and SQLite. Configure the connection under the `database` key in `config.yaml`, or using the `INVENTREE_DB_` environment variable prefix.
+
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_DB_ENGINE` | `database.engine` | Database engine: `postgresql`, `mysql`, or `sqlite3` |
+    | `INVENTREE_DB_NAME` | `database.name` | Database name |
+    | `INVENTREE_DB_USER` | `database.user` | Database username |
+    | `INVENTREE_DB_PASSWORD` | `database.password` | Database password |
+    | `INVENTREE_DB_HOST` | `database.host` | Database host address |
+    | `INVENTREE_DB_PORT` | `database.port` | Database host port |
+
+    <Warning>
+      The value for `INVENTREE_DB_PASSWORD` must not contain comma (`,`) or colon (`:`) characters, or the database connection will fail.
+    </Warning>
+
+    Example `config.yaml` database section:
+
+    ```yaml
+    database:
+      engine: postgresql
+      name: inventree
+      user: pguser
+      password: pgpassword
+      host: localhost
+      port: 5432
+    ```
+
+    <Note>
+      SQLite is not recommended for production use. It is not designed for high concurrency and may result in degraded performance under load.
+    </Note>
+  </Accordion>
+
+  <Accordion title="Secret key">
+    InvenTree requires a secret key for cryptographic signing. If no key is provided, one is auto-generated and stored in `secret_key.txt` on first run.
+
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_SECRET_KEY` | — | Pass the secret key value directly |
+    | `INVENTREE_SECRET_KEY_FILE` | `secret_key_file` | Path to a file containing the secret key |
+
+    Example — pointing to a key file:
+
+    ```yaml
+    secret_key_file: '/etc/inventree/secret_key.txt'
+    ```
+
+    Or via environment variable:
+
+    ```bash
+    INVENTREE_SECRET_KEY=your-long-random-secret-value
+    ```
+
+    <Warning>
+      In multi-instance or replicated deployments, all InvenTree instances must share the same secret key. Using different keys will cause unexpected behaviour.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="Site URL and allowed hosts">
+    The `INVENTREE_SITE_URL` setting defines the public URL users access InvenTree through. It is required for correct server operation and is used to automatically populate CSRF and CORS trusted origin lists.
+
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_SITE_URL` | `site_url` | Public base URL for the InvenTree server |
+    | `INVENTREE_ALLOWED_HOSTS` | `allowed_hosts` | List of allowed host/domain names |
+    | `INVENTREE_TRUSTED_ORIGINS` | `trusted_origins` | List of trusted CSRF origins |
+
+    Example:
+
+    ```yaml
+    site_url: 'https://inventree.example.com'
+
+    allowed_hosts:
+      - 'inventree.example.com'
+
+    trusted_origins:
+      - 'https://inventree.example.com'
+    ```
+
+    <Warning>
+      The default `allowed_hosts` value of `['*']` permits any host. You should restrict this to your specific domain(s) in production.
+    </Warning>
+
+    For list values passed as environment variables, use a comma-separated string:
+
+    ```bash
+    INVENTREE_TRUSTED_ORIGINS='https://inventree.example.com,https://stock.example.com'
+    ```
+  </Accordion>
+
+  <Accordion title="Email">
+    Email must be configured for InvenTree to send notifications, password reset links, and other messages.
+
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_EMAIL_HOST` | `email.host` | SMTP server hostname |
+    | `INVENTREE_EMAIL_PORT` | `email.port` | SMTP server port (default: 25) |
+    | `INVENTREE_EMAIL_USERNAME` | `email.username` | SMTP account username |
+    | `INVENTREE_EMAIL_PASSWORD` | `email.password` | SMTP account password |
+    | `INVENTREE_EMAIL_TLS` | `email.tls` | Enable STARTTLS (commonly port 587) |
+    | `INVENTREE_EMAIL_SSL` | `email.ssl` | Enable legacy SSL/TLS (commonly port 465) |
+    | `INVENTREE_EMAIL_SENDER` | `email.sender` | From address for outgoing emails |
+
+    Example:
+
+    ```yaml
+    email:
+      host: 'smtp.example.com'
+      port: 587
+      username: 'inventree@example.com'
+      password: 'your-email-password'
+      tls: True
+      sender: 'inventree@example.com'
+    ```
+
+    <Note>
+      If `INVENTREE_EMAIL_SENDER` is not set, InvenTree falls back to using `INVENTREE_EMAIL_USERNAME` as the sender address (if it is a valid email address).
+    </Note>
+  </Accordion>
+
+  <Accordion title="File storage">
+    InvenTree requires three directories for persistent data. These must be configured and must be accessible to the InvenTree process.
+
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_MEDIA_ROOT` | `media_root` | Directory for user-uploaded files |
+    | `INVENTREE_STATIC_ROOT` | `static_root` | Directory for static web assets |
+    | `INVENTREE_BACKUP_DIR` | `backup_dir` | Directory for database backups |
+
+    Example:
+
+    ```yaml
+    media_root: '/home/inventree/data/media'
+    static_root: '/home/inventree/data/static'
+    backup_dir: '/home/inventree/data/backup'
+    ```
+
+    <Warning>
+      Both `media_root` and `static_root` are required. The server will not start if they are not specified.
+    </Warning>
+
+    InvenTree also supports S3-compatible and SFTP backends for media and static file storage. Set `INVENTREE_STORAGE_TARGET` to `s3` or `sftp`, then provide the relevant connection settings under the `storage` key in `config.yaml`.
+  </Accordion>
+
+  <Accordion title="Caching (Redis)">
+    InvenTree can use [Redis](https://redis.io) as a cache backend for improved performance.
+
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_CACHE_ENABLED` | `cache.enabled` | Enable Redis caching |
+    | `INVENTREE_CACHE_HOST` | `cache.host` | Redis server hostname |
+    | `INVENTREE_CACHE_PORT` | `cache.port` | Redis server port (default: 6379) |
+    | `INVENTREE_CACHE_PASSWORD` | `cache.password` | Redis password (if required) |
+
+    Example:
+
+    ```yaml
+    cache:
+      enabled: true
+      host: 'localhost'
+      port: 6379
+    ```
+
+    <Tip>
+      The Docker Compose setup includes a Redis container and enables caching automatically.
+    </Tip>
+  </Accordion>
+
+  <Accordion title="Administrator account">
+    You can pre-create an administrator account by providing credentials in your configuration or environment before first run.
+
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_ADMIN_USER` | `admin_user` | Admin account username |
+    | `INVENTREE_ADMIN_EMAIL` | `admin_email` | Admin account email address |
+    | `INVENTREE_ADMIN_PASSWORD` | `admin_password` | Admin account password |
+    | `INVENTREE_ADMIN_PASSWORD_FILE` | `admin_password_file` | Path to a file containing the password |
+
+    <Warning>
+      Remove admin password credentials from your configuration file after the first run. Leaving plaintext passwords in config files is a security risk.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="Background worker">
+    InvenTree uses a background worker (django-q) for long-running and periodic tasks.
+
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_BACKGROUND_WORKERS` | `background.workers` | Number of worker processes (default: 4) |
+    | `INVENTREE_BACKGROUND_TIMEOUT` | `background.timeout` | Task timeout in seconds (default: 90) |
+    | `INVENTREE_BACKGROUND_MAX_ATTEMPTS` | `background.max_attempts` | Maximum retry attempts (default: 5) |
+
+    Example:
+
+    ```yaml
+    background:
+      workers: 4
+      timeout: 90
+      max_attempts: 5
+    ```
+  </Accordion>
+
+  <Accordion title="Debugging and logging">
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_DEBUG` | `debug` | Enable Django debug mode |
+    | `INVENTREE_LOG_LEVEL` | `log_level` | Log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+    | `INVENTREE_CONSOLE_LOG` | `console_log` | Log to stdout (default: `True`) |
+    | `INVENTREE_WRITE_LOG` | `write_log` | Write log messages to a file |
+    | `INVENTREE_JSON_LOG` | `json_log` | Output logs in JSON format |
+
+    <Warning>
+      Never enable `INVENTREE_DEBUG` in a production environment. Debug mode exposes sensitive information and disables security settings such as CSRF checks.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="Timezone and language">
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_TIMEZONE` | `timezone` | Server timezone (default: `UTC`) |
+    | `INVENTREE_LANGUAGE` | `language` | Default language (default: `en-us`) |
+
+    Refer to the [tz database timezone list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) for valid timezone identifiers. For example:
+
+    ```yaml
+    timezone: America/Los_Angeles
+    ```
+
+    Date and time values are stored internally in UTC and converted to the configured timezone for display.
+  </Accordion>
+
+  <Accordion title="Plugins">
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_PLUGINS_ENABLED` | `plugins_enabled` | Enable the plugin system |
+    | `INVENTREE_PLUGIN_FILE` | `plugin_file` | Path to a `plugins.txt` file listing pip-installable plugins |
+    | `INVENTREE_PLUGIN_DIR` | `plugin_dir` | Path to a directory containing local plugin packages |
+
+    Example:
+
+    ```yaml
+    plugins_enabled: True
+    plugin_file: '/home/inventree/data/plugins.txt'
+    plugin_dir: '/home/inventree/data/plugins/'
+    ```
+  </Accordion>
+
+  <Accordion title="Proxy and CORS">
+    If InvenTree runs behind a reverse proxy, you may need to configure forwarded header support.
+
+    | Environment variable | config.yaml key | Description |
+    | --- | --- | --- |
+    | `INVENTREE_USE_X_FORWARDED_HOST` | `use_x_forwarded_host` | Trust `X-Forwarded-Host` header |
+    | `INVENTREE_USE_X_FORWARDED_PORT` | `use_x_forwarded_port` | Trust `X-Forwarded-Port` header |
+    | `INVENTREE_USE_X_FORWARDED_PROTO` | `use_x_forwarded_proto` | Trust `X-Forwarded-Proto` header (required for HTTPS behind a proxy) |
+    | `INVENTREE_CORS_ORIGIN_ALLOW_ALL` | `cors.allow_all` | Allow all CORS origins |
+    | `INVENTREE_CORS_ORIGIN_WHITELIST` | `cors.whitelist` | List of allowed CORS origins |
+
+    Example for a reverse proxy setup:
+
+    ```yaml
+    use_x_forwarded_host: true
+    use_x_forwarded_port: true
+    use_x_forwarded_proto: true
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Full config.yaml template
+
+The following is the full annotated configuration file template, showing all available options with their defaults:
+
+```yaml
+# Secret key for backend
+# secret_key_file: '/etc/inventree/secret_key.txt'
+
+# Database backend configuration
+database:
+  # engine: postgresql | mysql | sqlite3
+  # name: inventree
+  # user: myuser
+  # password: mypassword
+  # host: localhost
+  # port: 5432
+
+# Public site URL
+# site_url: 'https://inventree.example.com'
+
+# Debug mode - set to False in production
+debug: False
+
+# Log level: DEBUG / INFO / WARNING / ERROR / CRITICAL
+log_level: WARNING
+console_log: True
+json_log: False
+write_log: False
+
+# Language and timezone
+language: en-us
+timezone: UTC
+
+# Email configuration
+email:
+  sender: ''
+  host: ''
+  port: 25
+  username: ''
+  password: ''
+  tls: False
+  ssl: False
+
+# File storage locations
+# media_root: '/home/inventree/data/media'
+# static_root: '/home/inventree/data/static'
+# backup_dir: '/home/inventree/data/backup'
+
+# Redis cache
+cache:
+  enabled: false
+  host: 'localhost'
+  port: 6379
+
+# Background worker
+background:
+  workers: 4
+  timeout: 90
+  max_attempts: 5
+
+# Allowed hosts
+allowed_hosts:
+  - '*'
+
+# CORS settings
+cors:
+  allow_all: true
+  allow_credentials: true
+
+# Plugins
+plugins_enabled: False
+# plugin_file: '/path/to/plugins.txt'
+# plugin_dir: '/path/to/plugins/'
+
+# Auto-apply database migrations on startup
+auto_update: False
+
+# Login settings
+login_confirm_days: 3
+login_attempts: 5
+
+# Storage backend (local, s3, sftp)
+storage:
+  target: local
+```
+
+---
+
+## Environment variable overrides
+
+Every option in `config.yaml` has a corresponding `INVENTREE_` environment variable. Environment variables always take priority over the config file.
+
+This is useful for secrets (passwords, keys) that you want to keep out of the config file:
+
+```bash
+export INVENTREE_DB_PASSWORD=secure-db-password
+export INVENTREE_SECRET_KEY=long-random-string
+export INVENTREE_EMAIL_PASSWORD=smtp-password
+```
+
+After making any changes to `config.yaml` or environment variables, restart the InvenTree server for the changes to take effect.

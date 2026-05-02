@@ -1,0 +1,181 @@
+---
+title: "Global Settings: Configure Your InvenTree Instance"
+description: "Manage system-wide InvenTree settings — currency, barcodes, parts defaults, email notifications, and background task queue status from the admin UI."
+---
+
+InvenTree exposes a broad set of runtime settings that you can change from the web interface without restarting the server. All global settings apply across the entire installation and are stored in the database. Only users with **staff** status can view or edit them. To open the settings panel, click your username in the top-right corner and choose **Settings**.
+
+## Admin interfaces
+
+InvenTree provides three overlapping administration surfaces, each suited for a different level of access.
+
+<CardGroup cols={3}>
+  <Card title="Admin Center" icon="gauge">
+    The primary interface for day-to-day admin work — users, groups, imports, background tasks, currencies, plugins, and reporting. Access it from **Admin Center** in the user menu.
+  </Card>
+  <Card title="System Settings" icon="sliders">
+    Ordered access to every global setting. Requires staff privileges or the `a:staff` scope.
+  </Card>
+  <Card title="Backend Admin" icon="database">
+    Low-level, direct database access at `/admin/`. Few safety guards — use only when necessary and with caution.
+  </Card>
+</CardGroup>
+
+<Warning>
+  The backend admin interface (`/admin/`) bypasses InvenTree's business logic and safety checks. Changes made there can corrupt data. Restrict access to this interface to trusted superusers only.
+</Warning>
+
+## Server settings
+
+The **Server** tab in System Settings controls the identity and behaviour of your InvenTree instance.
+
+| Setting | Description |
+|---------|-------------|
+| **Instance name** | Human-readable name shown in the browser tab and API responses. |
+| **Company name** | Your organisation name, used on reports and labels. |
+| **Base URL** | The public-facing URL of your InvenTree instance. Required for links in emails and SSO callbacks. |
+| **Show superuser banner** | Displays a warning banner when logged in as a superuser. |
+| **Show admin banner** | Displays a warning banner when logged in as a staff user. |
+| **Download from URL** | Allows users to attach images and files by providing a remote URL. |
+| **Strict URL validation** | Enforces strict checking of external URLs to prevent SSRF attacks. |
+| **Check for updates** | How often InvenTree checks for a newer release (in days). |
+| **Auto backup** | Enable automatic daily database backup. |
+| **Backup retention** | How many days to keep automated backups before deletion. |
+| **Error log retention** | How many days to retain error log entries. |
+| **Task log retention** | How many days to retain completed background task records. |
+| **Notification retention** | How many days to retain notification records. |
+| **Email log retention** | How many days to retain email log entries. |
+
+<Tip>
+  If your organisation has record-retention obligations (for example, commercial records in the EU must often be kept for five or more years), set **Email log retention** using a global config override so it cannot be changed via the UI.
+</Tip>
+
+## Currency and pricing settings
+
+<Steps>
+  <Step title="Set the default currency">
+    In **System Settings → Pricing and Currency**, choose the **Default currency** your instance will use for all pricing by default.
+  </Step>
+  <Step title="Define active currencies">
+    Add all currency codes you want to support in the **Enabled currencies** list (e.g. `USD,EUR,GBP`).
+  </Step>
+  <Step title="Configure automatic rate updates">
+    Set the **Currency update interval** (in days) and choose a **Currency update plugin** that fetches live exchange rates. Set to `0` to disable automatic updates.
+  </Step>
+  <Step title="Set pricing decimal places">
+    Configure the minimum and maximum number of decimal places for displayed prices.
+  </Step>
+</Steps>
+
+### Part pricing sources
+
+InvenTree can automatically calculate part prices from multiple sources. You can enable or disable each source independently:
+
+| Source | Setting |
+|--------|---------|
+| Internal price breaks | **Use internal pricing** |
+| Supplier price breaks | **Use supplier pricing** |
+| Purchase history | **Purchase history overrides supplier pricing** |
+| Stock item valuations | **Use stock pricing** |
+| Variant pricing | **Use variant pricing** |
+
+## Barcode settings
+
+Barcodes are used throughout InvenTree to identify parts, stock items, and locations. All barcode behaviour is controlled from **System Settings → Barcodes**.
+
+<AccordionGroup>
+  <Accordion title="Enable / disable barcodes">
+    Toggle **Enable barcode support** to turn all barcode scanning on or off globally.
+  </Accordion>
+  <Accordion title="Input delay">
+    **Barcode input delay** (milliseconds) controls how long InvenTree waits after the last barcode character before processing the scan. Increase this if your scanner sends characters slowly.
+  </Accordion>
+  <Accordion title="Webcam scanning">
+    Enable **Webcam barcode support** to allow scanning via a device camera in supported browsers.
+  </Accordion>
+  <Accordion title="Show barcode text">
+    When enabled, the decoded barcode string is shown alongside the barcode image.
+  </Accordion>
+  <Accordion title="Store scan history">
+    **Store barcode results** retains a log of recent scans. **Max stored results** caps the size of that log.
+  </Accordion>
+  <Accordion title="Barcode generation plugin">
+    Choose which plugin generates internal barcodes for InvenTree objects.
+  </Accordion>
+</AccordionGroup>
+
+## Parts settings
+
+The **Parts** section in System Settings controls defaults applied when creating new parts.
+
+| Setting | Description |
+|---------|-------------|
+| **IPN regex** | Enforce a pattern for Internal Part Numbers. Leave blank to allow any value. |
+| **Allow duplicate IPN** | When disabled, each IPN must be unique. |
+| **Allow editing IPN** | When disabled, IPN cannot be changed after a part is created. |
+| **Allow delete from assembly** | Permit deleting parts that are used as components in BOMs. |
+| **Enable part revisions** | Track multiple revisions of the same part. |
+| **Default part flags** | Set default values for *template*, *assembly*, *component*, *trackable*, *purchaseable*, *salable*, and *virtual* flags on new parts. |
+| **Copy BOM on duplicate** | When duplicating a part, copy the BOM to the new part. |
+| **Copy parameters on duplicate** | Copy parameter values when duplicating a part. |
+| **Copy tests on duplicate** | Copy test templates when duplicating a part. |
+| **Category parameters** | When a new part is created in a category, automatically add the category's parameter templates. |
+| **Enforce parameter units** | Require that parameter values include correct physical units. |
+
+### Stock settings
+
+| Setting | Description |
+|---------|-------------|
+| **Globally unique serial numbers** | Enforce that serial numbers are unique across all parts, not just within a single part. |
+| **Delete depleted stock** | Automatically delete stock items when their quantity reaches zero. |
+| **Batch code template** | Jinja2 template used to auto-generate batch codes. |
+| **Enable stock expiry** | Track expiry dates on stock items. |
+| **Stale stock threshold** | Number of days before expiry that a stock item is considered *stale*. |
+| **Allow expired sale** | Permit selling stock items that have passed their expiry date. |
+| **Allow expired build** | Permit using expired stock in build orders. |
+| **Stock ownership control** | Restrict which users or groups can view and interact with specific stock items and locations. |
+
+## Email notification settings
+
+Email delivery is configured at the server level (SMTP credentials, ESP settings) but several admin-facing controls are available in the web UI.
+
+<Note>
+  Email delivery credentials (SMTP host, port, username, password) are set in the InvenTree configuration file or environment variables, not in the web UI settings panel.
+</Note>
+
+From **Admin Center**, staff users can:
+
+- View the **email log** to inspect sent and received messages and diagnose delivery failures.
+- See which emails were received via POP3/IMAP and how they were processed.
+
+InvenTree supports outbound delivery via SMTP and a range of Email Service Providers (ESPs) through [django-anymail](https://anymail.dev/en/stable/esps/), including Amazon SES, Mailgun, SendGrid, Postmark, and Brevo. Inbound email is supported via POP3, IMAP, and select ESPs.
+
+<Warning>
+  Email logs are purged after 30 days by default. If your organisation is subject to record-retention regulations, override the **Email log retention** global setting in your configuration file so it cannot be changed from the UI.
+</Warning>
+
+## Background task queue
+
+InvenTree uses [django-q](https://django-q.readthedocs.io/en/latest/) to run tasks asynchronously — for example, sending emails, bulk database operations, and periodic jobs like currency updates.
+
+<Steps>
+  <Step title="Check worker status">
+    If the background worker process is not running, a warning indicator appears in the InvenTree menu bar. This is a signal that background tasks are not being processed.
+  </Step>
+  <Step title="View scheduled tasks">
+    Open **Admin Center** and navigate to the **Background Tasks** pane to see pending, running, and completed tasks.
+  </Step>
+  <Step title="Resolve a stopped worker">
+    The django-q worker must run as a separate process alongside the web server. If it has stopped, restart it according to your deployment method (Docker service restart or bare-metal process manager).
+  </Step>
+</Steps>
+
+<Note>
+  Completed task records are automatically cleaned up according to the **Task log retention** setting. The default is 30 days.
+</Note>
+
+## Overriding settings with environment variables
+
+Any global setting can be locked to a specific value by setting the corresponding environment variable or adding it to the InvenTree configuration file. A locked setting appears as read-only in the UI and cannot be changed by any user, regardless of their permissions. This is useful for enforcing organisation-wide policies.
+
+Refer to the [configuration documentation](/start/configuration) for the full list of overridable settings and their environment variable names.

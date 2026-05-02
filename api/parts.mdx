@@ -1,0 +1,393 @@
+---
+title: "REST API Reference: Parts, Categories, and BOM Items"
+description: "Query, create, and manage parts, part categories, and bill of materials items via GET/POST /api/part/ and /api/bom/, with filter params and examples."
+---
+
+The Parts API covers every aspect of the InvenTree parts database: creating parts, organising them into hierarchical categories, defining which parts are assemblies (built from sub-components), and managing bill of materials (BOM) items. All part endpoints live under `/api/part/` and BOM endpoints under `/api/bom/`.
+
+## List parts
+
+Retrieve a paginated list of parts. This endpoint supports extensive filtering to narrow down results.
+
+```
+GET /api/part/
+```
+
+<CodeGroup>
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/part/?active=true&category=5&limit=50"
+```
+
+```python Python
+from inventree.part import Part
+
+parts = Part.list(api, active=True, category=5)
+for part in parts:
+    print(part.pk, part.name, part.IPN)
+```
+
+</CodeGroup>
+
+### Query parameters
+
+<ParamField query="active" type="boolean">
+  Filter by active status. Pass `true` to return only active parts.
+</ParamField>
+
+<ParamField query="category" type="integer">
+  Filter by category primary key.
+</ParamField>
+
+<ParamField query="assembly" type="boolean">
+  Return only parts that can be assembled from sub-components.
+</ParamField>
+
+<ParamField query="purchaseable" type="boolean">
+  Return only purchaseable parts.
+</ParamField>
+
+<ParamField query="salable" type="boolean">
+  Return only parts that can be sold.
+</ParamField>
+
+<ParamField query="component" type="boolean">
+  Return only parts that can be used as components in a BOM.
+</ParamField>
+
+<ParamField query="virtual" type="boolean">
+  Filter by virtual status (virtual parts do not represent physical items).
+</ParamField>
+
+<ParamField query="IPN" type="string">
+  Filter by Internal Part Number (exact match).
+</ParamField>
+
+<ParamField query="search" type="string">
+  Full-text search across part name, description, and IPN.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Sort field. Prefix with `-` for descending. Example: `ordering=-name`.
+</ParamField>
+
+<ParamField query="limit" type="integer">
+  Maximum results per page.
+</ParamField>
+
+<ParamField query="offset" type="integer">
+  Number of results to skip.
+</ParamField>
+
+### Response
+
+```json
+{
+  "count": 120,
+  "next": "https://inventree.example.com/api/part/?limit=50&offset=50",
+  "previous": null,
+  "results": [
+    {
+      "pk": 1,
+      "name": "Resistor 10k",
+      "description": "SMD resistor 0402 10kΩ",
+      "IPN": "RES-0402-10K",
+      "category": 3,
+      "category_detail": { "pk": 3, "name": "Resistors" },
+      "active": true,
+      "assembly": false,
+      "purchaseable": true,
+      "salable": false,
+      "component": true,
+      "in_stock": 2500.0,
+      "minimum_stock": 500,
+      "thumbnail": null
+    }
+  ]
+}
+```
+
+<ResponseField name="pk" type="integer">Unique part identifier.</ResponseField>
+<ResponseField name="name" type="string">Part name.</ResponseField>
+<ResponseField name="description" type="string">Short description.</ResponseField>
+<ResponseField name="IPN" type="string">Internal Part Number — your organisation's reference code.</ResponseField>
+<ResponseField name="category" type="integer">Primary key of the part category.</ResponseField>
+<ResponseField name="active" type="boolean">Whether the part is active and available for use.</ResponseField>
+<ResponseField name="assembly" type="boolean">Can this part be built from sub-components?</ResponseField>
+<ResponseField name="purchaseable" type="boolean">Can this part be ordered from a supplier?</ResponseField>
+<ResponseField name="component" type="boolean">Can this part be used as a BOM component?</ResponseField>
+<ResponseField name="in_stock" type="number">Total quantity currently in stock.</ResponseField>
+<ResponseField name="minimum_stock" type="number">Minimum desired stock level.</ResponseField>
+
+## Get a single part
+
+```
+GET /api/part/{id}/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  https://inventree.example.com/api/part/42/
+```
+
+## Create a part
+
+```
+POST /api/part/
+```
+
+<CodeGroup>
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Capacitor 100nF",
+    "description": "SMD capacitor 0402 100nF 10V",
+    "IPN": "CAP-0402-100N",
+    "category": 4,
+    "active": true,
+    "purchaseable": true,
+    "component": true
+  }' \
+  https://inventree.example.com/api/part/
+```
+
+```python Python
+from inventree.part import Part
+
+part = Part.create(api, {
+    'name': 'Capacitor 100nF',
+    'description': 'SMD capacitor 0402 100nF 10V',
+    'IPN': 'CAP-0402-100N',
+    'category': 4,
+    'active': True,
+    'purchaseable': True,
+    'component': True,
+})
+print(part.pk)
+```
+
+</CodeGroup>
+
+### Request body fields
+
+<ParamField body="name" type="string" required>
+  Part name. Must be unique within the category.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Short description of the part.
+</ParamField>
+
+<ParamField body="IPN" type="string">
+  Internal Part Number.
+</ParamField>
+
+<ParamField body="category" type="integer">
+  Primary key of the part category. Required for most installations.
+</ParamField>
+
+<ParamField body="active" type="boolean">
+  Whether the part is active. Defaults to `true`.
+</ParamField>
+
+<ParamField body="assembly" type="boolean">
+  Whether this part can be assembled from sub-components. Defaults to `false`.
+</ParamField>
+
+<ParamField body="component" type="boolean">
+  Whether this part can be used as a BOM component. Defaults to `true`.
+</ParamField>
+
+<ParamField body="purchaseable" type="boolean">
+  Whether this part can be purchased from a supplier. Defaults to `true`.
+</ParamField>
+
+<ParamField body="salable" type="boolean">
+  Whether this part can appear on a sales order. Defaults to `false`.
+</ParamField>
+
+<ParamField body="virtual" type="boolean">
+  Mark the part as virtual (does not represent a physical item). Defaults to `false`.
+</ParamField>
+
+<ParamField body="minimum_stock" type="number">
+  Minimum desired stock level. Used for stock shortage alerts.
+</ParamField>
+
+<ParamField body="link" type="string">
+  External URL for the part (datasheet, product page, etc.).
+</ParamField>
+
+## Update a part
+
+```
+PATCH /api/part/{id}/
+```
+
+```bash curl
+curl -X PATCH \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"minimum_stock": 1000, "description": "Updated description"}' \
+  https://inventree.example.com/api/part/42/
+```
+
+## Delete a part
+
+Parts must be set inactive before deletion.
+
+```bash curl
+# Step 1: deactivate
+curl -X PATCH \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"active": false}' \
+  https://inventree.example.com/api/part/42/
+
+# Step 2: delete
+curl -X DELETE \
+  -H "Authorization: Token <your-token>" \
+  https://inventree.example.com/api/part/42/
+```
+
+---
+
+## Part categories
+
+Categories are organised in a tree hierarchy. Every part belongs to one category.
+
+### List categories
+
+```
+GET /api/part/category/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/part/category/?parent=0"
+```
+
+<ParamField query="parent" type="integer">
+  Return children of this category pk. Pass `0` or omit for root-level categories.
+</ParamField>
+
+<ParamField query="name" type="string">
+  Filter by category name.
+</ParamField>
+
+### Create a category
+
+```
+POST /api/part/category/
+```
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Passive Components", "description": "Resistors, capacitors, inductors", "parent": null}' \
+  https://inventree.example.com/api/part/category/
+```
+
+---
+
+## Bill of materials (BOM)
+
+BOM items describe which components are needed to build an assembly part. The BOM endpoints live at `/api/bom/`.
+
+### List BOM items
+
+```
+GET /api/bom/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/bom/?part=25"
+```
+
+<ParamField query="part" type="integer">
+  Filter BOM items by assembly part pk.
+</ParamField>
+
+<ParamField query="sub_part" type="integer">
+  Filter by component part pk.
+</ParamField>
+
+<ParamField query="optional" type="boolean">
+  Return only optional (or required) BOM items.
+</ParamField>
+
+### Create a BOM item
+
+```
+POST /api/bom/
+```
+
+<CodeGroup>
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "part": 25,
+    "sub_part": 12,
+    "quantity": 4,
+    "reference": "R1, R2, R3, R4",
+    "optional": false
+  }' \
+  https://inventree.example.com/api/bom/
+```
+
+```python Python
+from inventree.part import BomItem
+
+BomItem.create(api, data={
+    'part': 25,        # Assembly
+    'sub_part': 12,    # Component
+    'quantity': 4,
+    'reference': 'R1, R2, R3, R4',
+    'optional': False,
+})
+```
+
+</CodeGroup>
+
+<ParamField body="part" type="integer" required>
+  Primary key of the assembly part.
+</ParamField>
+
+<ParamField body="sub_part" type="integer" required>
+  Primary key of the component part.
+</ParamField>
+
+<ParamField body="quantity" type="number" required>
+  Required quantity of the component per assembly.
+</ParamField>
+
+<ParamField body="reference" type="string">
+  Reference designators (e.g. `R1, R2`).
+</ParamField>
+
+<ParamField body="optional" type="boolean">
+  Whether the component is optional. Defaults to `false`.
+</ParamField>
+
+<ParamField body="note" type="string">
+  Additional notes for this BOM line.
+</ParamField>
+
+### Bulk delete BOM items
+
+```bash curl
+curl -X DELETE \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"filters": {"part": 25}}' \
+  https://inventree.example.com/api/bom/
+```

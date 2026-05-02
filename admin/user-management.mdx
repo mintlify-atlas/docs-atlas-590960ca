@@ -1,0 +1,187 @@
+---
+title: "User Management, Groups, and Permissions in InvenTree"
+description: "Create user accounts, assign groups, and configure role-based access control in InvenTree with view, add, change, and delete permissions per data area."
+---
+
+InvenTree uses a role-based access control (RBAC) model to govern what each user can see and do. Every user belongs to one or more groups, and each group carries a set of permissions across a defined list of roles. Understanding how users, groups, and roles interact is the foundation of a secure InvenTree deployment.
+
+## Creating the first administrator account
+
+InvenTree does not ship with any pre-created user accounts. Before anyone can log in, you need at least one administrator account.
+
+<Tabs>
+  <Tab title="Configuration file">
+    Set the `INVENTREE_ADMIN_USER`, `INVENTREE_ADMIN_PASSWORD`, and `INVENTREE_ADMIN_EMAIL` values in your configuration file or as environment variables before first launch. InvenTree will create the account automatically on startup.
+  </Tab>
+  <Tab title="invoke command">
+    After starting the server, run the following command to create a superuser interactively:
+
+    ```bash
+    invoke superuser
+    ```
+
+    For Docker deployments:
+
+    ```bash
+    docker exec -it inventree-server invoke superuser
+    ```
+  </Tab>
+</Tabs>
+
+## Creating additional user accounts
+
+Once you are logged in as an administrator, you can create and manage additional accounts from the web interface.
+
+<Steps>
+  <Step title="Open Admin Center">
+    Click your username in the top-right corner and select **Admin Center**.
+  </Step>
+  <Step title="Navigate to Users">
+    In the Admin Center, select **Users** from the left panel.
+  </Step>
+  <Step title="Create the account">
+    Click **Add User** and fill in the username, email address, and initial password. Optionally set **staff** or **superuser** flags — see [special user flags](#special-user-flags) below before granting these.
+  </Step>
+  <Step title="Assign the user to a group">
+    On the new user's detail page, add the user to one or more groups to grant them permissions. A user with no group memberships has no permissions by default.
+  </Step>
+</Steps>
+
+## Users, groups, and roles
+
+The permission system has three layers:
+
+<CardGroup cols={3}>
+  <Card title="User" icon="user">
+    A single login account. By default, a new user has no permissions until assigned to a group.
+  </Card>
+  <Card title="Group" icon="users">
+    A named collection of users. Permissions are assigned at the group level and inherited by all members.
+  </Card>
+  <Card title="Role" icon="shield">
+    A logical area of InvenTree functionality (e.g. Parts, Stock, Purchase Orders). Each role can have up to four permission levels.
+  </Card>
+</CardGroup>
+
+### Available roles
+
+| Role | Controls access to |
+|------|--------------------|
+| **Admin** | User and permission management |
+| **BOM** | Bill of Materials data |
+| **Build** | Manufacturing and build orders |
+| **Part** | Part records |
+| **Part Category** | Part category records |
+| **Purchase Order** | Purchase order data |
+| **Return Order** | Return order data |
+| **Sales Order** | Sales order data |
+| **Stock Item** | Stock item records |
+| **Stock Location** | Stock location records |
+
+### Permission levels
+
+Within each role, you can grant any combination of four permission levels:
+
+| Level | What it allows |
+|-------|----------------|
+| **View** | Read-only access to records in this role |
+| **Add** | Create new records |
+| **Change** | Edit existing records |
+| **Delete** | Remove records |
+
+<Note>
+  Permissions are cumulative across all groups a user belongs to. If a user is in two groups and one grants **View** on Stock while the other grants **Change** on Stock, the user has both.
+</Note>
+
+## Managing groups
+
+<Steps>
+  <Step title="Open Admin Center → Groups">
+    In Admin Center, select **Groups** to see all existing groups.
+  </Step>
+  <Step title="Create or edit a group">
+    Click **Add Group** to create a new group, or click an existing group name to edit it.
+  </Step>
+  <Step title="Set role permissions">
+    For each role, check the permission levels (**View**, **Add**, **Change**, **Delete**) that members of this group should have.
+  </Step>
+  <Step title="Add users to the group">
+    On the group detail page, add users to the group. Changes take effect immediately on the user's next request.
+  </Step>
+</Steps>
+
+## Special user flags
+
+Two flags extend the normal permission model and should be granted with care.
+
+<Warning>
+  Both the **staff** and **superuser** flags grant elevated access well beyond normal role permissions. Apply the principle of least privilege — grant these only to users who genuinely need them, and ensure those accounts use strong passwords and MFA.
+</Warning>
+
+<AccordionGroup>
+  <Accordion title="Staff flag">
+    A staff user can access the **System Settings** panel and the **Backend Admin Interface** (`/admin/`). They can also trigger sensitive actions such as modifying report templates, plugins, and parsable server files. Access to specific admin sections is still governed by the user's role assignments.
+  </Accordion>
+  <Accordion title="Superuser flag">
+    A superuser has unrestricted access to every piece of data and every function in InvenTree — including the backend admin interface, all API endpoints, and potentially OS-level operations on the server. This flag should be used only by a system administrator and never for day-to-day inventory work.
+  </Accordion>
+</AccordionGroup>
+
+It is strongly recommended to practice **account tiering**: keep a dedicated superuser account for administrative tasks and use a normal staff or non-staff account for day-to-day work. All accounts with elevated flags should have MFA enabled.
+
+## Login settings
+
+A number of login-related settings are available under **System Settings → Login Settings** and affect all users:
+
+| Setting | Description |
+|---------|-------------|
+| **Require email address** | Users must provide an email address when registering. Required for password reset and notifications. |
+| **Allow password reset via email** | Users can request a password reset link by email. |
+| **Enforce MFA** | All users must enable multi-factor authentication before they can log in. |
+| **Allow user registration** | Permit new users to self-register via the login page. |
+| **Email confirmation required** | Require new users to confirm their email address before logging in. |
+| **Confirm email twice** | Ask users to enter their email address a second time during registration to reduce typos. |
+| **Confirm password twice** | Ask users to enter their password twice during registration. |
+| **Default group for new users** | Automatically add newly registered users to this group. |
+| **Email domain restriction** | Limit self-registration to specific email domains. |
+
+## Stock ownership control
+
+When **Stock ownership control** is enabled in **System Settings → Stock**, each stock item and location can be assigned an *owner* — either a specific user or a group. Users who are not the owner (or a member of the owning group) cannot view or interact with that item or location.
+
+<Note>
+  Stock ownership control is disabled by default. Enabling it adds access filtering across the entire stock system — test this in a non-production environment before enabling in production.
+</Note>
+
+## Password management
+
+### Reset from the web UI
+
+If email delivery is configured and the **Allow password reset via email** setting is enabled, users can reset their own passwords from the login page using the *Forgot password* link.
+
+### Reset from the command line
+
+If a user is locked out and email recovery is unavailable, a superuser can reset the password directly from the server:
+
+```bash
+cd src/backend/InvenTree
+python ./manage.py changepassword <username>
+```
+
+For Docker deployments:
+
+```bash
+docker exec -it inventree-server python src/backend/InvenTree/manage.py changepassword <username>
+```
+
+The command prompts for a new password and confirms the change immediately.
+
+## Interface behaviour by permission level
+
+Permissions affect all three access surfaces consistently:
+
+| Surface | Effect of missing permission |
+|---------|------------------------------|
+| **Web interface** | UI elements (buttons, tabs, menu items) are hidden or disabled |
+| **Admin Center** | Panes the user lacks access to are not displayed |
+| **REST API** | Endpoints return `403 Forbidden`; data tables in the UI that rely on those endpoints appear empty |

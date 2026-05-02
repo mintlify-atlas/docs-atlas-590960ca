@@ -1,0 +1,180 @@
+---
+title: "Manufacturing: Build Orders, BOM, and Stock Allocation"
+description: "Learn how InvenTree manages in-house manufacturing with Bills of Materials, build orders, stock allocation, build outputs, and external build support."
+---
+
+InvenTree's manufacturing system lets you define exactly what goes into a finished assembly, create production runs against that definition, allocate the required inventory, and record the resulting stock — all within a single workflow. The system scales from simple one-level assemblies to complex multi-level BOMs with sub-assemblies, variants, and inherited components.
+
+## Bills of Materials
+
+A **Bill of Materials (BOM)** defines the list of component parts required to build one unit of an assembly. Any Part with the **Assembly** attribute enabled can have a BOM.
+
+### BOM Line Items
+
+Each BOM line item specifies:
+
+| Field | Description |
+|---|---|
+| Part | The component part required |
+| Quantity | How many are needed per finished assembly |
+| Reference | Optional designator (e.g. R1, C4) |
+| Attrition | Expected loss percentage (e.g. 2%) added on top of the base quantity |
+| Setup Quantity | Fixed additional quantity needed for production setup |
+| Rounding Multiple | Round the required quantity up to the nearest multiple of this value |
+| Consumable | If set, the item appears in the BOM but is **not** tracked through allocation |
+| Optional | If set, the item does not need to be allocated to complete a build |
+| Inherited | If set, the line item is automatically included in all variant BOMs |
+
+### Required Quantity Calculation
+
+When a build order is created, InvenTree calculates the required quantity for each BOM line as:
+
+```
+Required = (Base Quantity × Number of Assemblies) × (1 + Attrition) + Setup Quantity
+```
+
+The result is then rounded up to the nearest **Rounding Multiple** if one is set.
+
+### BOM Features
+
+<AccordionGroup>
+  <Accordion title="Substitute Parts">
+    A BOM line can list one or more substitute parts. During stock allocation, stock from any substitute part can satisfy the line item. Substitute quantities are included when calculating available stock.
+  </Accordion>
+  <Accordion title="Inherited Line Items">
+    When using the template/variant feature, BOM line items marked **Inherited** flow down to all variant BOMs automatically. Changes to the template line item are reflected in all variants instantly.
+  </Accordion>
+  <Accordion title="Multi-Level BOMs">
+    Sub-assemblies within a BOM can themselves have their own BOMs, creating an unlimited hierarchy. InvenTree natively supports this multi-level structure.
+  </Accordion>
+  <Accordion title="BOM Validation">
+    InvenTree maintains a checksum of each BOM. Any change to a line item marks the assembly as "not validated". Users must explicitly re-validate the BOM to confirm it is correct before production.
+  </Accordion>
+</AccordionGroup>
+
+### Editing a BOM
+
+Navigate to the assembly's detail page and open the **BOM** tab. Click the edit icon to enter editing mode, then:
+- Add line items individually using the **+** button
+- Import a BOM from a CSV, Excel, JSON, or YAML file
+- Add substitutes to any line item via the substitute icon in the Actions column
+
+## Build Orders
+
+A **Build Order** tracks a production run: how many assemblies to make, which stock to consume, and what outputs are produced.
+
+### Build Order Statuses
+
+| Status | Description |
+|---|---|
+| Pending | Created but not yet started |
+| Production | Currently in production |
+| On Hold | Paused but still active |
+| Cancelled | Permanently cancelled |
+| Completed | Finished and closed |
+
+### Creating a Build Order
+
+<Tabs>
+  <Tab title="From a Part">
+    1. Navigate to the assembly part's detail page
+    2. Click the **Build Orders** tab
+    3. Click **Start new Build**
+    4. Fill in the quantity, destination location, target date, and other parameters
+    5. Click **Submit**
+  </Tab>
+  <Tab title="From the Build Orders page">
+    1. Navigate to **Manufacturing > Build Orders** in the sidebar
+    2. Click **New Build Order**
+    3. Select the assembly part, fill in the form, and click **Submit**
+  </Tab>
+</Tabs>
+
+When creating a build order you can optionally auto-generate **child build orders** for any sub-assemblies that themselves require building. Review child build orders manually to confirm quantities are correct for your production run.
+
+### Build Order Parameters
+
+| Parameter | Description |
+|---|---|
+| Reference | Unique identifier for the build order |
+| Part | The assembly part being built |
+| Quantity | Number of finished assemblies to produce |
+| Sales Order | Optional link to allocate outputs directly to a sales order |
+| Source Location | Where to source stock from (blank = all locations) |
+| Destination Location | Where completed assemblies will be stored |
+| Start Date / Target Date | Scheduling dates; overdue tracking activates if the target date passes |
+| Responsible | User or group responsible for the build |
+
+## Stock Allocation
+
+Before a build can be completed, the required stock must be **allocated** to it — one allocation per BOM line item.
+
+<Note>
+Allocating stock to a build does **not** immediately remove it from inventory. Allocation signals intent. Stock is actually consumed (deducted) only when the build is completed.
+</Note>
+
+- Multiple allocations can cover a single BOM line (e.g. drawing from two partial bins)
+- Stock from substitute parts can be allocated against their corresponding line item
+- Consumable BOM items are excluded from the allocation requirement
+- Optional BOM items do not need to be allocated to complete the build
+
+The allocation table on the **Required Parts** panel shows progress per line item and provides controls to allocate stock directly.
+
+## Build Outputs
+
+A **Build Output** is a new stock item created by the build. Each build order requires at least one output, but can have multiple (useful for batched production).
+
+<Tabs>
+  <Tab title="Non-serialized outputs">
+    For non-trackable parts, outputs are created with a quantity. All outputs of the same build are grouped together and stock is allocated and consumed at the build level.
+  </Tab>
+  <Tab title="Serialized outputs">
+    For trackable parts, each output is a single serialized unit with a unique serial number. Stock allocation for tracked BOM components must be made against specific individual outputs.
+  </Tab>
+</Tabs>
+
+Incomplete outputs are visible on the **Incomplete Outputs** panel. Each output can be individually completed or cancelled from that view.
+
+### Test Results on Build Outputs
+
+For trackable (testable) parts, test results can be recorded against each build output directly from the **Test Results** panel on the build order page. Results can be added individually per output, or in bulk for selected outputs.
+
+## Completing a Build
+
+<Steps>
+  <Step title="Verify all outputs are complete">
+    All build outputs should be finalized. If some are still in progress, the completion form will warn you. You can override this with the **Accept Incomplete** option.
+  </Step>
+  <Step title="Verify stock allocation">
+    All non-consumable, non-optional BOM line items must be fully allocated. Use **Accept Unallocated** to override if needed.
+  </Step>
+  <Step title="Resolve overallocated items">
+    If more stock is allocated than the BOM requires, choose whether to consume the excess, return it to stock, or block completion.
+  </Step>
+  <Step title="Select a destination location">
+    Specify where the completed assemblies will be stored.
+  </Step>
+  <Step title="Confirm and complete">
+    Toggle the confirmation switch and click **Complete Build**. Allocated stock is consumed and the new assembly stock items are created.
+  </Step>
+</Steps>
+
+<Warning>
+A completed build cannot be re-opened. Verify all details before confirming completion.
+</Warning>
+
+## External Build Orders
+
+InvenTree supports **external build orders** for assemblies manufactured by a third-party supplier rather than in-house. This feature is enabled via a global setting. External builds follow the same order and status flow but indicate that production is happening externally.
+
+## Cancelling a Build
+
+Click the cancel icon on the build detail page, confirm with the toggle, and click **Cancel Build**.
+
+<Warning>
+A cancelled build cannot be re-opened. Any allocated stock is returned to availability.
+</Warning>
+
+## Build Scheduling
+
+Build orders support optional **Start Date** and **Target Date** fields. Orders whose target date has passed without completion are flagged as **overdue**, enabling production delay tracking and reporting.

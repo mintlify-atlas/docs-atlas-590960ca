@@ -1,0 +1,412 @@
+---
+title: "Writing Custom Report and Label Templates in InvenTree"
+description: "Write HTML and Django template syntax for InvenTree reports and labels, with context variables, helper functions, and a live in-browser editor."
+---
+
+InvenTree report and label templates are HTML files rendered by the Django template engine and converted to PDF by WeasyPrint. Because the templating language is Django's standard template syntax, any developer familiar with Django or Jinja2-style variable substitution can write and maintain templates without learning a proprietary format.
+
+## Template Format
+
+A template is a single `.html` file that mixes standard HTML markup with Django template tags and variable interpolation.
+
+<Tabs>
+  <Tab title="Variable output">
+    ```html
+    <!-- Variables use double curly braces -->
+    <h2>{{ part.full_name }}</h2>
+    <p>{{ part.description }}</p>
+    <p>IPN: {{ part.IPN }}</p>
+    ```
+  </Tab>
+  <Tab title="Control flow">
+    ```html
+    {% if item.in_stock %}
+      <span>Quantity: {{ item.quantity }}</span>
+    {% else %}
+      <span>OUT OF STOCK</span>
+    {% endif %}
+
+    {% for line in order.lines.all %}
+      <tr>
+        <td>{{ line.part.part.full_name }}</td>
+        <td>{{ line.quantity }}</td>
+      </tr>
+    {% endfor %}
+    ```
+  </Tab>
+  <Tab title="Loading helpers">
+    ```html
+    <!-- Load helper tag libraries at the top of the file -->
+    {% load report %}
+    {% load barcode %}
+    {% load i18n %}
+    ```
+  </Tab>
+</Tabs>
+
+### Label Page Size
+
+For label templates, the physical dimensions are set via a CSS `@page` rule:
+
+```html
+<style>
+  @page {
+    width: 75mm;
+    height: 24mm;
+    margin: 0mm;
+  }
+</style>
+```
+
+The `{{ width }}` and `{{ height }}` context variables are also available and reflect the dimensions configured in the template metadata, so templates can adapt dynamically:
+
+```html
+<style>
+  @page {
+    size: {{ width }}mm {{ height }}mm;
+    margin: 0mm;
+  }
+</style>
+```
+
+## Creating and Uploading a Template
+
+<Steps>
+  <Step title="Write your template file">
+    Create a `.html` file on your local machine containing the template markup.
+  </Step>
+  <Step title="Open the Admin Center">
+    Navigate to **Settings → Admin Center** in the InvenTree web interface. Only staff users can manage templates.
+  </Step>
+  <Step title="Select the template type">
+    Choose either **Report Templates** or **Label Templates** from the left panel.
+  </Step>
+  <Step title="Create a new template">
+    Click the **+** button above the template table to open the creation form.
+  </Step>
+  <Step title="Fill in metadata">
+    Provide a **name**, **description**, and optionally a **filename pattern** (e.g. `{{ part.name }}_bom.pdf`). Upload the `.html` file.
+  </Step>
+  <Step title="Set filters (optional)">
+    Add Django ORM-style filter expressions to restrict which items the template applies to. For example, `part__trackable=True` restricts a stock item template to trackable parts only.
+  </Step>
+</Steps>
+
+<Note>
+  To update an existing template's HTML, re-upload the template file through the admin interface. The new file will replace the existing template content.
+</Note>
+
+## Extending the Base Template
+
+InvenTree ships a base label template (`label/label_base.html`) that handles the `@page` rule and basic structure. Custom label templates can extend it:
+
+```html
+{% extends "label/label_base.html" %}
+
+{% block style %}
+/* Custom CSS goes here */
+.part-name {
+  font-size: 14pt;
+  font-weight: bold;
+}
+{% endblock %}
+
+{% block content %}
+<p class="part-name">{{ part.full_name }}</p>
+{% endblock %}
+```
+
+Similarly, the `report/inventree_report_base.html` base template provides standard headers, footers, and page margins for multi-page reports.
+
+## Context Variables
+
+Every template receives a set of *context variables* populated from the InvenTree database at render time. The available variables depend on the model type the template is being rendered against.
+
+### Global Variables (all templates)
+
+These variables are available in every report and label template regardless of model type:
+
+| Variable | Description |
+|---|---|
+| `request` | The current HTTP request object |
+| `user` | The user who triggered the report generation |
+| `date` | The current date at render time |
+| `datetime` | The current datetime at render time |
+| `base_url` | The base URL of the InvenTree instance |
+
+### Report-only Variables
+
+| Variable | Description |
+|---|---|
+| `page_size` | The configured page size (e.g. `A4`) |
+| `landscape` | Boolean — whether the report is in landscape orientation |
+| `instances` | List of all selected instances when `merge` mode is enabled |
+
+### Model-Specific Variables
+
+<Accordion title="Part">
+
+| Variable | Description |
+|---|---|
+| `part` | The `Part` object |
+| `part.name` | Brief name |
+| `part.full_name` | Full name including IPN and variant |
+| `part.IPN` | Internal part number |
+| `part.description` | Longer description |
+| `part.category` | The `PartCategory` object |
+| `part.total_stock` | Total quantity in stock |
+| `part.on_order` | Quantity currently on order |
+| `part.assembly` | Boolean — is this an assembly part? |
+| `part.trackable` | Boolean — are serial numbers enabled? |
+| `bom_items` | Queryset of BOM line items (for BOM reports) |
+
+</Accordion>
+
+<Accordion title="Stock Item">
+
+| Variable | Description |
+|---|---|
+| `stock_item` | The `StockItem` object |
+| `part` | The `Part` this stock item belongs to |
+| `quantity` | Stocked quantity |
+| `serial` | Serial number (if trackable) |
+| `batch` | Batch code |
+| `location` | The `StockLocation` where the item is stored |
+| `status_label` | Human-readable status (e.g. `"OK"`) |
+| `purchase_order` | Linked `PurchaseOrder` (if applicable) |
+| `qr_data` | Pre-formatted barcode string for this item |
+
+</Accordion>
+
+<Accordion title="Stock Location">
+
+| Variable | Description |
+|---|---|
+| `location` | The `StockLocation` object |
+| `location.name` | Location name |
+| `location.pathstring` | Full path, e.g. `Warehouse/Shelf A/Bin 3` |
+| `location.item_count` | Number of stock items at this location |
+| `location.barcode` | Barcode payload, e.g. `{"stocklocation": 826}` |
+| `qr_data` | Pre-formatted barcode string for this location |
+
+</Accordion>
+
+<Accordion title="Build Order">
+
+| Variable | Description |
+|---|---|
+| `build` | The `Build` object |
+| `part` | The part being built |
+| `quantity` | Build quantity |
+| `line_items` | Queryset of build line items |
+
+</Accordion>
+
+<Accordion title="Purchase Order">
+
+| Variable | Description |
+|---|---|
+| `order` | The `PurchaseOrder` object |
+| `supplier` | The supplying `Company` |
+| `lines` | Queryset of order line items |
+| `extra_lines` | Queryset of extra (non-part) line items |
+
+</Accordion>
+
+<Accordion title="Sales Order">
+
+| Variable | Description |
+|---|---|
+| `order` | The `SalesOrder` object |
+| `customer` | The customer `Company` |
+| `lines` | Queryset of order line items |
+| `extra_lines` | Queryset of extra line items |
+
+</Accordion>
+
+## Helper Functions
+
+Load the `report` tag library to access helper functions:
+
+```html
+{% load report %}
+```
+
+### Data Access
+
+```html
+<!-- Get item at index 2 from a list -->
+{% getindex my_list 2 as value %}
+
+<!-- Get value by key from a dictionary -->
+{% getkey my_dict "some_key" as value %}
+```
+
+### Querying the Database
+
+```html
+<!-- Order a queryset by part name -->
+{% order_queryset order.lines.all 'part__name' as ordered_lines %}
+
+<!-- Filter a queryset -->
+{% filter_queryset order.lines.all received__gt=0 as received_lines %}
+
+<!-- Query a model directly -->
+{% filter_db_model 'company.company' is_customer=True active=True as customers %}
+```
+
+### Number and Date Formatting
+
+```html
+<!-- Format a number to 3 decimal places with leading zeros -->
+{% format_number 3.14159 decimal_places=3 leading=2 %}
+<!-- output: 03.142 -->
+
+<!-- Format a date -->
+{% format_date my_date timezone="Australia/Sydney" %}
+
+<!-- Format a datetime with a custom format string -->
+{% format_datetime my_datetime format="%d-%m-%Y %H:%M" %}
+```
+
+### Currency Rendering
+
+```html
+<!-- Render currency with conversion -->
+{% render_currency order.total_price currency='USD' decimal_places=2 %}
+
+<!-- Loop through line items and render each price -->
+{% for line in order.lines %}
+  {{ line.part.part.full_name }}: {% render_currency line.price currency=order.supplier.currency %}
+{% endfor %}
+```
+
+### Maths
+
+```html
+{% load report %}
+{% add 1 3 %}         <!-- 4 -->
+{% subtract 10 3 %}   <!-- 7 -->
+{% multiply 1.5 4 %}  <!-- 6.0 -->
+{% divide 10 4 as result %}
+Result: {{ result }}  <!-- 2.5 -->
+```
+
+### Images
+
+```html
+{% load report %}
+
+<!-- Part image (full size) -->
+<img src="{% part_image part %}">
+
+<!-- Part thumbnail (128×128) -->
+<img src="{% part_image part thumbnail=True %}">
+
+<!-- Company image -->
+<img src="{% company_image company %}">
+
+<!-- Uploaded media file -->
+<img src="{% uploaded_image 'photos/component.png' width=480 %}">
+
+<!-- InvenTree or custom company logo -->
+<img src="{% logo_image %}">
+```
+
+### Markdown Rendering
+
+```html
+{% load markdownify %}
+<div>{{ part.notes | markdownify }}</div>
+```
+
+## Merging Multiple Items
+
+When a user selects multiple items and enables the **merge** option on a report template, all items are passed to the template as the `instances` list variable rather than rendering the template once per item.
+
+```html
+<h2>Merged Stock Report</h2>
+<table>
+  <thead>
+    <tr><th>Part</th><th>Quantity</th><th>Location</th></tr>
+  </thead>
+  <tbody>
+    {% for instance in instances %}
+    <tr>
+      <td>{{ instance.stock_item.part.full_name }}</td>
+      <td>{{ instance.stock_item.quantity }}</td>
+      <td>{{ instance.stock_item.location }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+```
+
+<Note>
+  When iterating over `instances`, each item is a dictionary of context variables. Prefix variable access with `instance.` as shown above.
+</Note>
+
+## Filename Patterns
+
+The output PDF filename can be dynamically generated using template variables. This is configured per-template via the **Filename Pattern** field:
+
+```
+{{ part.name }}_bom_{{ date }}.pdf
+```
+
+For a stock item test report, you might use:
+
+```
+test_{{ stock_item.part.name }}_SN{{ stock_item.serial }}.pdf
+```
+
+## Sample: Bill of Materials Report
+
+The following is an excerpt from the built-in Bill of Materials report template, demonstrating typical report structure:
+
+```html
+{% extends "report/inventree_report_base.html" %}
+
+{% load i18n report barcode %}
+
+{% block header_content %}
+  <img class="logo" src="{% logo_image %}" alt="Logo">
+  <div class="header-right">
+    <h3>{% trans "Bill of Materials" %}</h3>
+  </div>
+{% endblock header_content %}
+
+{% block page_content %}
+<h3>{{ part.full_name }}</h3>
+<p>{{ part.description }}</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>{% trans "Part" %}</th>
+      <th>{% trans "Quantity" %}</th>
+      <th>{% trans "Reference" %}</th>
+      <th>{% trans "Note" %}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for line in bom_items.all %}
+    <tr>
+      <td>{{ line.sub_part.full_name }}</td>
+      <td>{% decimal line.quantity %}</td>
+      <td>{{ line.reference }}</td>
+      <td>{{ line.notes }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock page_content %}
+```
+
+## Template Editor
+
+The browser-based **Template Editor** in the Admin Center provides a split-pane view with a syntax-highlighted code editor and a live PDF preview. Select an InvenTree item to render against, then press **Save & Reload Preview** to see the output immediately.
+
+<Tip>
+  Template metadata (name, description, filters, page size, label dimensions) is edited separately via the three-dot menu → **Edit**, keeping the code editor focused on the HTML content.
+</Tip>

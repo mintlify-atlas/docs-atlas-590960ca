@@ -1,0 +1,278 @@
+---
+title: "Barcodes in InvenTree: Scanning, Formats, and Templates"
+description: InvenTree supports QR codes, Code128, DataMatrix, internal and external barcode formats, web scanning, and a plugin system for custom barcode workflows.
+---
+
+InvenTree has comprehensive barcode support built in — barcodes can be generated inside report and label templates, scanned through the web interface or mobile app, linked to any inventory item, and extended through plugins to support supplier-specific or bespoke formats.
+
+## Barcode Formats
+
+InvenTree organizes barcode support into three tiers:
+
+<CardGroup cols={3}>
+  <Card title="Internal Barcodes" icon="qrcode">
+    Automatically generated for every item using InvenTree's own format. Two sub-formats are available: JSON-based QR codes and short alphanumeric QR codes.
+  </Card>
+  <Card title="External Barcodes" icon="barcode">
+    Arbitrary third-party barcodes (e.g. supplier reels or product stickers) that are scanned and *linked* to an existing database item.
+  </Card>
+  <Card title="Custom Barcodes" icon="puzzle-piece">
+    Fully custom barcode handling implemented via the plugin system, for supplier-specific formats or bespoke scanning workflows.
+  </Card>
+</CardGroup>
+
+### Internal Barcode Formats
+
+InvenTree ships with two internal barcode formats, selectable in the InvenTree Barcode plugin settings.
+
+<Tabs>
+  <Tab title="JSON-based QR Codes">
+    A simple JSON string encoding the model type and primary key:
+
+    | Model | Example |
+    |---|---|
+    | Part | `{"part": 10}` |
+    | Stock Item | `{"stockitem": 123}` |
+    | Stock Location | `{"stocklocation": 1}` |
+    | Supplier Part | `{"supplierpart": 99}` |
+
+    <Note>
+      JSON barcodes include binary characters (`{` and `"`) which require binary QR encoding, limiting how much data fits in a small QR code version. For dense label printing, the short alphanumeric format is preferred.
+    </Note>
+  </Tab>
+  <Tab title="Short Alphanumeric QR Codes">
+    A compact alphanumeric string using the format `INV-??x`:
+
+    - `INV-` — constant prefix (configurable per instance)
+    - `??` — two-character model code (alphanumeric)
+    - `x` — the numeric primary key
+
+    | Model | Example |
+    |---|---|
+    | Part | `INV-PA10` |
+    | Stock Item | `INV-SI123` |
+    | Stock Location | `INV-SL1` |
+    | Supplier Part | `INV-SP99` |
+
+    This format uses only alphanumeric QR encoding, which is more efficient — a V1 QR code in M error correction can encode over 10¹⁴ item IDs.
+  </Tab>
+</Tabs>
+
+### Barcode Model Linking
+
+Barcodes can be linked to any of the following model types:
+
+- Part
+- Stock Item
+- Stock Location
+- Supplier Part
+- Purchase Order
+- Sales Order
+- Return Order
+- Build Order
+
+## Generating Barcodes in Templates
+
+Both report and label templates can render barcodes as inline images. Load the `barcode` tag library at the top of the template file:
+
+```html
+{% load barcode %}
+```
+
+Barcode template tags produce a base64-encoded image URI suitable for use directly in an `<img>` tag.
+
+### QR Codes
+
+QR codes are generated with the `qrcode` template tag (backed by the [qrcode](https://pypi.org/project/qrcode/) Python library):
+
+```html
+{% load barcode %}
+<img src='{% qrcode "Hello world!" %}'>
+```
+
+With color customization:
+
+```html
+<img src='{% qrcode "Hello world!" fill_color="white" back_color="blue" %}'>
+```
+
+To encode an InvenTree item's internal barcode data as a QR code, use the `.barcode` attribute on the model object:
+
+```html
+{% load barcode %}
+
+<!-- QR code for a stock item -->
+<img src='{% qrcode stock_item.barcode %}'>
+
+<!-- QR code for a part -->
+<img src='{% qrcode part.barcode %}'>
+
+<!-- QR code for a stock location -->
+<img src='{% qrcode location.barcode %}'>
+```
+
+#### Full Label Example
+
+The following is the built-in stock item QR label template:
+
+```html
+{% extends "label/label_base.html" %}
+
+{% load l10n i18n barcode %}
+
+{% block style %}
+.qr {
+  position: absolute;
+  left: 0mm;
+  top: 0mm;
+  {% localize off %}
+  height: {{ height }}mm;
+  width: {{ height }}mm;
+  {% endlocalize %}
+}
+{% endblock style %}
+
+{% block content %}
+<img class='qr' src='{% qrcode qr_data %}'>
+{% endblock content %}
+```
+
+### 1D Barcodes (Code128, Code39, etc.)
+
+One-dimensional barcodes are generated with the `barcode` template tag (backed by the [python-barcode](https://pypi.org/project/python-barcode/) library). The default format is Code128:
+
+```html
+{% load barcode %}
+<img src='{% barcode "12345678" %}'>
+```
+
+To specify a different 1D barcode format:
+
+```html
+<!-- Code39 barcode -->
+<img src='{% barcode "12345678" barcode_class="Code39" %}'>
+
+<!-- Code128 with no text, red background -->
+<img src='{% barcode part.IPN barcode_class="Code128" write_text=0 background="red" %}'>
+```
+
+Supported formats include `Code128`, `Code39`, `EAN`, `ISBN`, `ISSN`, `JAN`, `PZN`, `UPC`, and others from the python-barcode library.
+
+### Data Matrix Codes
+
+Data Matrix codes are generated with the `datamatrix` template tag (backed by [ppf.datamatrix](https://pypi.org/project/ppf-datamatrix/)):
+
+```html
+{% load barcode %}
+<img src='{% datamatrix "Foo Bar" %}'>
+```
+
+With a custom background color:
+
+```html
+<img src='{% datamatrix "Foo Bar" back_color="yellow" %}'>
+```
+
+#### Full Label Example
+
+```html
+{% extends "label/label_base.html" %}
+
+{% load l10n i18n barcode %}
+
+{% block style %}
+.dm {
+  position: absolute;
+  left: 0mm;
+  top: 0mm;
+  {% localize off %}
+  height: {{ height }}mm;
+  width: {{ height }}mm;
+  {% endlocalize %}
+}
+{% endblock style %}
+
+{% block content %}
+<img class='dm' src='{% datamatrix stock_item.barcode %}'>
+{% endblock content %}
+```
+
+## Scanning Barcodes in the Web Interface
+
+The InvenTree web interface supports barcode scanning through three input modes:
+
+| Mode | Description |
+|---|---|
+| **Webcam** | Use a connected webcam to capture barcodes |
+| **Scanner** | Use a USB or Bluetooth HID barcode scanner |
+| **Keyboard** | Manually type or paste barcode data |
+
+### Quick Scan
+
+Click the **barcode icon** in the top-right of the navigation bar to perform a quick scan. If the barcode matches a known item, InvenTree automatically navigates to that item's detail page. If no match is found, an error is displayed.
+
+### Scan Action Page
+
+The dedicated **Scan Barcode** page (accessible from the main navigation menu) provides a more comprehensive interface for scanning multiple barcodes in sequence and performing batch actions on the scanned items.
+
+### Barcodes in Forms
+
+Many form fields that reference barcode-enabled models display a barcode icon. Clicking the icon opens a scanning dialog — once scanned, the field is automatically populated with the matched item.
+
+<Note>
+  Barcode scanning in form fields is disabled by default. Each user can enable it in their personal **User Preferences → Display Settings**.
+</Note>
+
+## External Barcode Linking
+
+External barcodes (e.g. supplier component tape labels) can be linked to existing InvenTree items without printing a new label. Once linked, scanning the external barcode resolves to the correct item.
+
+<Steps>
+  <Step title="Scan or navigate to the item">
+    Open the detail page for the Stock Item, Part, or other model you want to link a barcode to.
+  </Step>
+  <Step title="Select Link Barcode">
+    Click the barcode action and choose **Link Barcode**.
+  </Step>
+  <Step title="Scan the external barcode">
+    Scan or enter the external barcode string. InvenTree stores the association.
+  </Step>
+  <Step title="Unlink if needed">
+    Use the **Unlink Barcode** action to remove the association at any time.
+  </Step>
+</Steps>
+
+External barcodes can also be linked and unlinked via the API:
+- `POST /api/barcode/link/` — link a barcode to a database item
+- `POST /api/barcode/unlink/` — remove a barcode link
+
+## Barcode Scanning Priority
+
+When a barcode is sent to the `/api/barcode/` endpoint, plugins are checked in the following order. The first plugin to return a valid match stops further processing:
+
+1. **Internal Barcode Plugin** — checks against InvenTree's own JSON and short-alphanumeric formats
+2. **External Barcode Plugin** — checks for a previously linked external barcode
+3. **Custom Barcode Plugins** — checked in plugin load order
+
+<Warning>
+  If you have multiple custom barcode plugins that can both handle the same barcode format, the first one to return a result wins. Plugin load order is not configurable, so take care to design plugins that only handle their intended formats.
+</Warning>
+
+## Plugin System
+
+For barcode workflows not covered by the built-in formats, InvenTree provides a barcode plugin mixin. A custom plugin can intercept scanned barcode data and perform any action — for example, looking up a part number in an external ERP system.
+
+### Built-in Supplier Plugins
+
+InvenTree ships with built-in plugins for several major component distributors. Scanning a supplier barcode will automatically match the scanned SKU to the corresponding supplier part in InvenTree:
+
+| Supplier | Format |
+|---|---|
+| DigiKey | 2D Data Matrix |
+| Mouser | 2D Data Matrix |
+| LCSC | QR code |
+| TME | QR code and 2D Data Matrix |
+
+## Barcode History
+
+InvenTree can log recent barcode scan events for auditing and debugging purposes. Enable barcode history logging in **Global Settings → Barcodes**, then view the history via the admin panel.

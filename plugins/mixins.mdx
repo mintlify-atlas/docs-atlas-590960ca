@@ -1,0 +1,703 @@
+---
+title: "InvenTree Plugin Mixins: Reference and Code Examples"
+description: Reference for all InvenTree plugin mixins — ActionMixin, BarcodeMixin, EventMixin, LabelPrintingMixin, ReportMixin, ScheduleMixin, SettingsMixin, and more.
+---
+
+Mixins are the building blocks of InvenTree plugins. Each mixin integrates your plugin into a specific subsystem — barcodes, events, scheduling, printing, and so on. You compose a plugin by inheriting from `InvenTreePlugin` and one or more mixin classes. All public mixin classes are importable from the stable `plugin.mixins` namespace.
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import ActionMixin, SettingsMixin, ScheduleMixin
+```
+
+The sections below cover each key mixin with the actual class signatures and sample code drawn from the InvenTree source.
+
+---
+
+## ActionMixin
+
+`ActionMixin` exposes a named action that clients trigger by POSTing to `/api/action/`. Arbitrary data can accompany the request.
+
+```http
+POST /api/action/
+{
+    "action": "simple",
+    "data": { "foo": "bar" }
+}
+```
+
+### Key attributes and methods
+
+| Name | Type | Description |
+|---|---|---|
+| `ACTION_NAME` | `str` | The action identifier used in the POST request |
+| `perform_action(user, data)` | method | Called when the action is triggered |
+| `get_info(user, data)` | method | Returns an info dict sent back to the client |
+| `get_result(user, data)` | method | Returns the action result (typically `True`/`False`) |
+
+### Example — SimpleActionPlugin
+
+Taken directly from `plugin/samples/integration/simpleactionplugin.py`:
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import ActionMixin
+
+
+class SimpleActionPlugin(ActionMixin, InvenTreePlugin):
+    """An EXTREMELY simple action plugin which demonstrates the capability of the ActionMixin class."""
+
+    NAME = 'SimpleActionPlugin'
+    SLUG = 'simpleaction'
+    ACTION_NAME = 'simple'
+
+    def perform_action(self, user=None, data=None):
+        """Sample method."""
+        print('Action plugin in action!')
+
+    def get_info(self, user, data=None):
+        """Sample method."""
+        return {'user': user.username, 'hello': 'world'}
+
+    def get_result(self, user=None, data=None):
+        """Sample method."""
+        return True
+```
+
+---
+
+## BarcodeMixin
+
+`BarcodeMixin` lets a plugin handle custom barcode formats. When barcode data is POSTed to `/api/barcode/`, InvenTree passes it to every loaded barcode plugin in turn. The first plugin to return a non-`None` result wins.
+
+```http
+POST /api/barcode/
+{
+    "barcode_data": "PART-42"
+}
+```
+
+### Key methods
+
+| Method | Description |
+|---|---|
+| `scan(barcode_data)` | Decode incoming barcode data; return a response dict or `None` |
+| `generate(model_instance)` | Generate a custom barcode string for a database object |
+
+### Example — scan a custom prefix
+
+From the InvenTree barcode mixin documentation:
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import BarcodeMixin
+from part.models import Part
+
+
+class InvenTreeBarcodePlugin(BarcodeMixin, InvenTreePlugin):
+
+    NAME = "MyBarcode"
+    TITLE = "My Barcodes"
+    DESCRIPTION = "support for barcodes"
+    VERSION = "0.0.1"
+    AUTHOR = "Michael"
+
+    def scan(self, barcode_data):
+        if barcode_data.startswith("PART-"):
+            try:
+                pk = int(barcode_data.split("PART-")[1])
+                instance = Part.objects.get(pk=pk)
+                label = Part.barcode_model_type()
+                return {label: instance.format_matched_response()}
+            except Part.DoesNotExist:
+                pass
+```
+
+### Example — custom internal format
+
+Override `generate` to produce a custom QR code format for InvenTree objects:
+
+```python
+from InvenTree.models import InvenTreeBarcodeMixin
+from plugin import InvenTreePlugin
+from plugin.mixins import BarcodeMixin
+
+
+class InvenTreeBarcodePlugin(BarcodeMixin, InvenTreePlugin):
+    NAME = "MyInternalBarcode"
+    TITLE = "My Internal Barcodes"
+    DESCRIPTION = "support for custom internal barcodes"
+    VERSION = "0.0.1"
+    AUTHOR = "InvenTree contributors"
+
+    def generate(self, model_instance: InvenTreeBarcodeMixin):
+        return f'{model_instance.barcode_model_type()}: {model_instance.pk}'
+```
+
+<Note>
+  When you implement a custom `generate` method, you must also implement a matching `scan` method so that the generated codes can be decoded correctly.
+</Note>
+
+---
+
+## EventMixin
+
+`EventMixin` allows a plugin to respond to server-side events. Events are dispatched to the background worker, which calls `process_event` on each registered plugin.
+
+<Warning>
+  The **Enable Event Integration** option must be turned on in Plugin Settings before event-based plugins will receive any events.
+</Warning>
+
+### Event name format
+
+Generic database events follow the pattern `<app>_<model>.<action>`:
+
+| Pattern | Triggered when |
+|---|---|
+| `part_part.created` | A new `Part` object is saved to the database |
+| `part_part.saved` | An existing `Part` object is updated |
+| `part_part.deleted` | A `Part` object is deleted |
+
+Specific events (build completed, purchase order received, etc.) use dedicated string identifiers such as `build.completed`.
+
+### Key methods
+
+| Method | Description |
+|---|---|
+| `process_event(event, *args, **kwargs)` | Called for every event the plugin receives |
+| `wants_process_event(event)` | Optional filter — return `False` to skip processing and reduce background load |
+
+### Example — process all events
+
+From `plugin/samples/event/event_sample.py`:
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import EventMixin
+
+
+class EventPluginSample(EventMixin, InvenTreePlugin):
+    """A sample plugin which provides supports for triggered events."""
+
+    NAME = 'EventPlugin'
+    SLUG = 'sampleevent'
+    TITLE = 'Triggered Events'
+
+    def process_event(self, event, *args, **kwargs):
+        """Custom event processing."""
+        print(f"Processing triggered event: '{event}'")
+        print('args:', str(args))
+        print('kwargs:', str(kwargs))
+```
+
+### Example — filter to specific events
+
+From `plugin/samples/event/filtered_event_sample.py`:
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import EventMixin
+
+
+class FilteredEventPluginSample(EventMixin, InvenTreePlugin):
+    """A sample plugin which provides supports for triggered events."""
+
+    NAME = 'FilteredEventPlugin'
+    SLUG = 'filteredsampleevent'
+    TITLE = 'Triggered by test.event only'
+
+    def wants_process_event(self, event):
+        """Return whether given event should be processed or not."""
+        return event == 'test.event'
+
+    def process_event(self, event, *args, **kwargs):
+        """Custom event processing."""
+        print(f"Processing triggered event: '{event}'")
+        print('args:', str(args))
+        print('kwargs:', str(kwargs))
+```
+
+<Tip>
+  Implementing `wants_process_event` is a simple synchronous check that runs before the event is queued. Returning `False` here significantly reduces background worker load for high-frequency events.
+</Tip>
+
+---
+
+## LabelPrintingMixin
+
+`LabelPrintingMixin` integrates a plugin with InvenTree's label printing system. Users can select the plugin when printing labels from the web interface or mobile app.
+
+### Key attributes and methods
+
+| Name | Description |
+|---|---|
+| `BLOCKING_PRINT` | Set to `False` to offload printing to the background worker (default: `True`) |
+| `print_label(**kwargs)` | Called for each individual label; receives `pdf_data`, `filename`, `width`, `height`, `user`, `item_instance`, and `printing_options` |
+| `print_labels(items, **kwargs)` | Override to batch-process multiple labels (e.g. merge onto one sheet) |
+| `render_to_pdf(label, item, request)` | Helper: render a label template to a PDF bytes object |
+| `render_to_html(label, item, request)` | Helper: render a label template to an HTML string |
+| `render_to_png(pdf, **kwargs)` | Helper: convert PDF bytes to a PNG image |
+
+### Example — simple label printer
+
+```python
+from dummy_printer import printer_backend
+from plugin import InvenTreePlugin
+from plugin.mixins import LabelPrintingMixin
+
+
+class MyLabelPrinter(LabelPrintingMixin, InvenTreePlugin):
+    """
+    A simple example plugin which provides support for a dummy printer.
+
+    A more complex plugin would communicate with an actual printer!
+    """
+
+    NAME = "MyLabelPrinter"
+    SLUG = "mylabel"
+    TITLE = "A dummy printer"
+
+    # Set BLOCKING_PRINT to False to return immediately and print in background
+    BLOCKING_PRINT = False
+
+    def print_label(self, **kwargs):
+        """
+        Send the label to the printer.
+
+        kwargs:
+            pdf_data: Raw PDF data of the rendered label
+            filename: The filename of this PDF label
+            label_instance: The instance of the label model which triggered print_label()
+            item_instance: The database model instance the label is printed against
+            user: The user who triggered this print job
+            width: The expected width of the label (in mm)
+            height: The expected height of the label (in mm)
+            printing_options: Options set for this print job from PrintingOptionsSerializer
+        """
+        width = kwargs['width']
+        height = kwargs['height']
+        printer_backend.print(kwargs['pdf_data'], w=width, h=height)
+```
+
+### Custom printing options
+
+Define a `PrintingOptionsSerializer` to expose per-print options to the user:
+
+```python
+from rest_framework import serializers
+from plugin import InvenTreePlugin
+from plugin.mixins import LabelPrintingMixin
+
+
+class MyLabelPrinter(LabelPrintingMixin, InvenTreePlugin):
+
+    NAME = "MyLabelPrinter"
+
+    class PrintingOptionsSerializer(serializers.Serializer):
+        orientation = serializers.ChoiceField(choices=[
+            ("landscape", "Landscape"),
+            ("portrait", "Portrait"),
+        ])
+
+    def print_label(self, **kwargs):
+        orientation = kwargs["printing_options"]["orientation"]
+        print(f"Printing in {orientation} mode")
+```
+
+### Background printing
+
+For networked printers where the print job may take time, offload to the background worker:
+
+```python
+class MyNetworkPrinter(LabelPrintingMixin, InvenTreePlugin):
+    NAME = "MyNetworkPrinter"
+    BLOCKING_PRINT = False  # Return immediately; print_label runs in background
+
+    def print_label(self, **kwargs):
+        # This runs in the background worker
+        ...
+```
+
+---
+
+## ReportMixin
+
+`ReportMixin` injects custom context variables into InvenTree report and label templates at print time. The context dict is available inside Django/Jinja2 template files.
+
+### Key methods
+
+| Method | Description |
+|---|---|
+| `add_report_context(report_instance, model_instance, request, context)` | Add variables to a report template's context |
+| `add_label_context(label_instance, model_instance, request, context)` | Add variables to a label template's context |
+
+### Example — SampleReportPlugin
+
+From `plugin/samples/integration/report_plugin_sample.py`:
+
+```python
+import random
+
+from plugin import InvenTreePlugin
+from plugin.mixins import ReportMixin
+
+
+class SampleReportPlugin(ReportMixin, InvenTreePlugin):
+    """Sample plugin which provides extra context data to a report."""
+
+    NAME = 'Sample Report Plugin'
+    SLUG = 'samplereport'
+    TITLE = 'Sample Report Plugin'
+    DESCRIPTION = 'A sample plugin which provides extra context data to a report'
+    VERSION = '1.0'
+
+    def some_custom_function(self):
+        """Some custom function which is not required for the plugin to function."""
+        return random.randint(0, 100)
+
+    def add_report_context(self, report_instance, model_instance, request, context):
+        """Add example content to the report instance."""
+        context['random_text'] = ''.join(
+            random.choices('abcdefghijklmnopqrstuvwxyz', k=20)
+        )
+        context['random_int'] = self.some_custom_function()
+        context['is_purchase_order'] = report_instance.model_type == 'purchaseorder'
+        context['request_method'] = request.method
+```
+
+The variables `random_text`, `random_int`, `is_purchase_order`, and `request_method` are now available inside any report template when this plugin is active.
+
+---
+
+## NavigationMixin
+
+`NavigationMixin` adds entries to the InvenTree navigation header. Each entry links to a named URL pattern within the plugin (external URLs are not directly supported).
+
+### Key attributes
+
+| Attribute | Description |
+|---|---|
+| `NAVIGATION` | List of dicts, each with `name`, `link`, and optional `icon` keys |
+| `NAVIGATION_TAB_NAME` | Display name for the parent navigation group |
+| `NAVIGATION_TAB_ICON` | Icon class for the parent navigation group |
+
+### Example
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import NavigationMixin
+
+
+class MyNavigationPlugin(NavigationMixin, InvenTreePlugin):
+
+    NAME = "NavigationPlugin"
+
+    NAVIGATION = [
+        {'name': 'SampleIntegration', 'link': 'plugin:sample:hi', 'icon': 'ti ti-box'},
+    ]
+
+    NAVIGATION_TAB_NAME = "Sample Nav"
+    NAVIGATION_TAB_ICON = 'ti ti-plus-circle'
+```
+
+The `link` value must be a valid Django URL pattern name, formatted for reverse lookup (e.g. `plugin:<slug>:<url_name>`).
+
+---
+
+## ScheduleMixin
+
+`ScheduleMixin` registers functions to be called at regular intervals via InvenTree's background worker. Functions can be plugin member methods or module-level callables referenced by dotted path.
+
+<Warning>
+  The **Enable Schedule Integration** option must be enabled in Plugin Settings for scheduled tasks to run.
+</Warning>
+
+### SCHEDULED_TASKS format
+
+Each key in `SCHEDULED_TASKS` is an arbitrary task name. The value dict must include:
+
+| Key | Description |
+|---|---|
+| `func` | Dotted path string for module-level functions, or bare method name string for plugin methods |
+| `schedule` | Schedule type: `'I'` (interval/minutes), `'H'` (hourly), `'D'` (daily), `'W'` (weekly), `'M'` (monthly) |
+| `minutes` | Required when `schedule = 'I'`; interval in minutes |
+
+### Example — ScheduledTaskPlugin
+
+From `plugin/samples/integration/scheduled_task.py`:
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import ScheduleMixin, SettingsMixin
+
+
+def print_hello():
+    """Sample function that can be called on schedule."""
+    print('Hello')
+
+
+def print_world():
+    """Sample function that can be called on schedule."""
+    print('World')
+
+
+class ScheduledTaskPlugin(ScheduleMixin, SettingsMixin, InvenTreePlugin):
+    """A sample plugin which provides support for scheduled tasks."""
+
+    NAME = 'ScheduledTasksPlugin'
+    SLUG = 'schedule'
+    TITLE = 'Scheduled Tasks'
+    VERSION = '0.2.0'
+
+    SCHEDULED_TASKS = {
+        'member': {'func': 'member_func', 'schedule': 'I', 'minutes': 30},
+        'hello': {
+            'func': 'plugin.samples.integration.scheduled_task.print_hello',
+            'schedule': 'I',
+            'minutes': 45,
+        },
+        'world': {
+            'func': 'plugin.samples.integration.scheduled_task.print_world',
+            'schedule': 'H',
+        },
+    }
+
+    SETTINGS = {
+        'T_OR_F': {
+            'name': 'True or False',
+            'description': 'Print true or false when running the periodic task',
+            'validator': bool,
+            'default': False,
+        }
+    }
+
+    def member_func(self, *args, **kwargs):
+        """A simple member function to demonstrate functionality."""
+        t_or_f = self.get_setting('T_OR_F')
+        print(f'Called member_func - value is {t_or_f}')
+        return t_or_f
+```
+
+<Note>
+  Scheduled functions do not accept arguments. Plugin member functions (like `member_func` above) can access `self`, but any function referenced by dotted path must take no parameters.
+</Note>
+
+---
+
+## SettingsMixin
+
+`SettingsMixin` lets a plugin persist configuration values to the InvenTree database. Settings are displayed in the admin interface and can be read/written from plugin code at any time after `__init__`.
+
+### Global settings
+
+Declare the `SETTINGS` dict as a class attribute. Each key becomes a setting accessible via `get_setting` / `set_setting`:
+
+```python
+from django.core.validators import MinValueValidator, MaxValueValidator
+from django.utils.translation import gettext_lazy as _
+from plugin import InvenTreePlugin
+from plugin.mixins import SettingsMixin
+
+
+class PluginWithSettings(SettingsMixin, InvenTreePlugin):
+
+    NAME = "PluginWithSettings"
+
+    SETTINGS = {
+        'API_ENABLE': {
+            'name': 'API Functionality',
+            'description': 'Enable remote API queries',
+            'validator': bool,
+            'default': True,
+        },
+        'API_KEY': {
+            'name': 'API Key',
+            'description': 'Security key for accessing remote API',
+            'default': '',
+            'required': True,
+        },
+        'API_URL': {
+            'name': _('API URL'),
+            'description': _('Base URL for remote server'),
+            'default': 'http://remote.url/api',
+        },
+        'CONNECTION': {
+            'name': _('Printer Interface'),
+            'description': _('Select local or network printer'),
+            'choices': [('local', 'Local printer e.g. USB'), ('network', 'Network printer with IP address')],
+            'default': 'local',
+        },
+        'NUMBER': {
+            'name': _('A Name'),
+            'description': _('Describe me here'),
+            'default': 6,
+            'validator': [
+                int,
+                MinValueValidator(2),
+                MaxValueValidator(25)
+            ]
+        },
+        'ASSEMBLY': {
+            'name': _('Assembled Part'),
+            'description': _('Settings can point to internal database models'),
+            'model': 'part.part',
+            'model_filters': {
+                'active': True,
+                'assembly': True
+            }
+        },
+        'HIDDEN_SETTING': {
+            'name': _('Hidden Setting'),
+            'description': _('This setting is hidden from the automatically generated plugin settings page'),
+            'hidden': True,
+        }
+    }
+```
+
+### Per-user settings
+
+Use `USER_SETTINGS` for settings that each user can configure independently:
+
+```python
+USER_SETTINGS = {
+    'USER_SETTING_1': {
+        'name': _('User Setting 1'),
+        'description': _('A user setting that can be changed by the user'),
+        'default': 'Default Value',
+    },
+    'USER_SETTING_2': {
+        'name': _('User Setting 2'),
+        'description': _('Another user setting'),
+        'default': True,
+        'validator': bool,
+    },
+}
+```
+
+### Accessing settings in code
+
+```python
+# Read a global setting (bypasses cache by default)
+api_url = self.get_setting('API_URL', cache=False)
+
+# Write a global setting
+self.set_setting('API_URL', 'https://new.url/api')
+
+# Check that all required settings are populated
+is_valid, missing = self.check_settings()
+if not is_valid:
+    print(f"Missing required settings: {missing}")
+
+# Read a per-user setting
+user_value = self.get_user_setting('USER_SETTING_1', user=request.user)
+
+# Write a per-user setting
+self.set_user_setting('USER_SETTING_1', 'new value', user=request.user)
+```
+
+<Warning>
+  `get_setting` and `set_setting` **cannot** be called from `__init__`. The database connection required to read settings is not available at that stage.
+</Warning>
+
+<Tip>
+  Mark sensitive values (API keys, passwords) with `'protected': True` to hide them from the settings UI display.
+</Tip>
+
+---
+
+## NotificationMixin
+
+`NotificationMixin` allows a plugin to deliver notifications to users when InvenTree system events occur. Built-in implementations exist for UI notifications, email, and Slack. You can add your own by implementing this mixin.
+
+### Key methods
+
+| Method | Description |
+|---|---|
+| `send_notification(target, subject, message, **kwargs)` | Send a notification to the given target user(s) |
+| `filter_targets(targets, **kwargs)` | Optional: filter the list of users who will receive the notification |
+
+### Built-in notification plugins
+
+InvenTree ships three notification plugins that implement this mixin:
+
+<CardGroup cols={3}>
+  <Card title="UI Notifications" icon="bell">
+    Delivers in-app notifications visible in the InvenTree web interface.
+  </Card>
+  <Card title="Email Notifications" icon="mail">
+    Sends notifications as email messages via the configured SMTP server.
+  </Card>
+  <Card title="Slack Notifications" icon="message-square">
+    Posts notifications to a Slack channel via a webhook URL.
+  </Card>
+</CardGroup>
+
+### Implementing a custom notification channel
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import NotificationMixin, SettingsMixin
+
+
+class MyNotificationPlugin(NotificationMixin, SettingsMixin, InvenTreePlugin):
+
+    NAME = "MyNotificationPlugin"
+    SLUG = "mynotification"
+    TITLE = "My Custom Notifications"
+
+    SETTINGS = {
+        'WEBHOOK_URL': {
+            'name': 'Webhook URL',
+            'description': 'URL to POST notifications to',
+            'required': True,
+        }
+    }
+
+    def send_notification(self, target, subject, message, **kwargs):
+        """Send a notification to the target user."""
+        import requests
+
+        webhook_url = self.get_setting('WEBHOOK_URL')
+        requests.post(webhook_url, json={
+            'user': target.username,
+            'subject': subject,
+            'message': message,
+        })
+```
+
+---
+
+## Combining multiple mixins
+
+Mixins are designed to compose. A single plugin can combine as many as needed. List `InvenTreePlugin` last in the MRO to ensure correct method resolution:
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import EventMixin, ScheduleMixin, SettingsMixin
+
+
+class MyComprehensivePlugin(EventMixin, ScheduleMixin, SettingsMixin, InvenTreePlugin):
+
+    NAME = 'MyComprehensivePlugin'
+    SLUG = 'comprehensive'
+    VERSION = '1.0.0'
+
+    SETTINGS = {
+        'ENABLE_LOGGING': {
+            'name': 'Enable Logging',
+            'validator': bool,
+            'default': True,
+        }
+    }
+
+    SCHEDULED_TASKS = {
+        'daily_report': {'func': 'daily_report', 'schedule': 'D'},
+    }
+
+    def process_event(self, event, *args, **kwargs):
+        if self.get_setting('ENABLE_LOGGING'):
+            print(f"Event received: {event}")
+
+    def daily_report(self):
+        print("Running daily report...")
+```

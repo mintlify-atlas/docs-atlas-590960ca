@@ -1,0 +1,338 @@
+---
+title: "InvenTree Python Client — Install and Usage Guide"
+description: "Install the inventree Python package and use InvenTreeAPI to list, create, update, and delete parts, stock items, orders, and companies."
+---
+
+The official `inventree` Python package wraps the REST API in a clean object-oriented interface. Instead of constructing HTTP requests manually, you work with Python classes — `Part`, `StockItem`, `PurchaseOrder`, `Company` — that map directly to InvenTree database models. The library handles authentication, pagination, and serialisation automatically.
+
+## Installation
+
+Install the package from PyPI using pip:
+
+```bash
+pip install inventree
+```
+
+<Tip>
+To upgrade an existing installation run `pip install --upgrade inventree`.
+</Tip>
+
+The source code is available at [github.com/inventree/inventree-python](https://github.com/inventree/inventree-python).
+
+## Connecting to a server
+
+Create an `InvenTreeAPI` instance to establish a connection. The constructor accepts credentials in three ways.
+
+<Tabs>
+  <Tab title="Token">
+
+```python
+from inventree.api import InvenTreeAPI
+
+api = InvenTreeAPI("https://inventree.example.com", token="inv-abc123...")
+```
+
+  </Tab>
+  <Tab title="Username / password">
+
+```python
+from inventree.api import InvenTreeAPI
+
+api = InvenTreeAPI(
+    "https://inventree.example.com",
+    username="admin",
+    password="your-password"
+)
+```
+
+  </Tab>
+  <Tab title="Environment variables">
+
+Set the following environment variables, then call the constructor with no arguments:
+
+```bash
+export INVENTREE_API_HOST="https://inventree.example.com"
+export INVENTREE_API_TOKEN="inv-abc123..."
+```
+
+```python
+from inventree.api import InvenTreeAPI
+
+api = InvenTreeAPI()
+```
+
+  </Tab>
+</Tabs>
+
+The supported environment variables are:
+
+| Variable | Description |
+|----------|-------------|
+| `INVENTREE_API_HOST` | Server URL |
+| `INVENTREE_API_USERNAME` | Username for basic auth |
+| `INVENTREE_API_PASSWORD` | Password for basic auth |
+| `INVENTREE_API_TOKEN` | Pre-existing API token |
+
+## Listing objects
+
+Use the `list()` class method to retrieve multiple records. Pass keyword arguments to filter the results — the accepted filters match the query parameters documented in each endpoint's page.
+
+```python
+from inventree.part import Part
+from inventree.stock import StockItem
+
+# All active parts in category 5
+parts = Part.list(api, category=5, active=True)
+
+# All stock items in location 4 for part 24
+items = StockItem.list(api, location=4, part=24)
+
+for item in items:
+    print(item.pk, item.quantity)
+```
+
+### Filtering by parent (tree models)
+
+Categories and locations are organised as trees. Filter child nodes by passing a `parent` pk. Pass an empty string to get top-level nodes.
+
+```python
+from inventree.part import PartCategory
+
+# Children of category 10
+children = PartCategory.list(api, parent=10)
+
+# Top-level categories only
+top_level = PartCategory.list(api, parent='')
+```
+
+## Retrieving a single object
+
+Retrieve a single record by its primary key:
+
+```python
+from inventree.part import Part, PartCategory
+
+category = PartCategory(api, 10)
+part = Part(api, 25)
+
+print(part.name, part.description, part.active)
+```
+
+## Creating objects
+
+Use the `create()` class method with a dictionary of field values:
+
+```python
+from inventree.part import Part, PartCategory
+from inventree.stock import StockItem, StockLocation
+
+# Create a category
+furniture = PartCategory.create(api, {
+    'name': 'Furniture',
+    'description': 'Chairs, tables, sofas',
+    'parent': 7,   # pk of parent category; omit for top-level
+})
+
+# Create a part inside that category
+sofa = Part.create(api, {
+    'name': 'Sofa',
+    'description': 'Three-seat fabric sofa',
+    'category': furniture.pk,
+    'active': True,
+    'assembly': True,
+    'purchaseable': True,
+})
+
+# Create a stock location
+warehouse_a = StockLocation.create(api, {
+    'name': 'Warehouse A',
+    'description': 'Main warehouse',
+})
+
+# Add stock for the sofa
+stock_item = StockItem.create(api, {
+    'part': sofa.pk,
+    'location': warehouse_a.pk,
+    'quantity': 10,
+    'notes': 'Initial stock',
+    'status': 10,   # 10 = OK
+})
+```
+
+Stock item status codes:
+
+| Code | Meaning |
+|------|---------|
+| 10 | OK |
+| 50 | Attention needed |
+| 55 | Damaged |
+| 60 | Destroyed |
+| 65 | Rejected |
+| 70 | Lost |
+| 85 | Returned |
+
+## Updating objects
+
+Retrieve the object, then call `save()` with the fields you want to change:
+
+```python
+from inventree.part import Part
+
+part = Part(api, pk=1)
+
+part.save(data={
+    'description': 'Updated description',
+    'minimum_stock': 250,
+})
+
+# Reload from server to confirm
+part.reload()
+print(part.description)
+print(part.minimum_stock)
+```
+
+<Note>
+Some fields are read-only and cannot be updated via the API. Read-only fields are marked in the field metadata returned by `Part.fieldInfo(field, api)`.
+</Note>
+
+## Deleting objects
+
+Call `delete()` on the instance. Parts must be marked inactive before deletion:
+
+```python
+from inventree.part import Part
+
+part = Part(api, pk=10)
+part.save(data={'active': False})
+part.delete()
+```
+
+## Bulk delete
+
+Some models support deleting many records in a single API call:
+
+```python
+from inventree.stock import StockItem
+
+# Delete all stock items in category 3
+StockItem.bulkDelete(api, filters={'category': 3})
+```
+
+## Working with parts
+
+```python
+from inventree.part import Part, PartCategory, BomItem, Parameter, ParameterTemplate
+
+# List assemblies
+assemblies = Part.list(api, assembly=True, active=True)
+
+# Get stock items for a part
+part = Part(api, 25)
+stock_items = part.getStockItems()
+
+# Add BOM items
+BomItem.create(api, data={
+    'part': part.pk,         # Assembly
+    'sub_part': 12,          # Component
+    'quantity': 2,
+    'reference': 'R1, R2',
+})
+
+# Add a parameter template then a value
+length_template = ParameterTemplate.create(api, {'name': 'Length', 'units': 'mm'})
+Parameter.create(api, {
+    'part': part.pk,
+    'template': length_template.pk,
+    'data': 450,
+})
+
+# Upload an image and attachment
+part.uploadImage('photo.jpg')
+part.uploadAttachment('datasheet.pdf', comment='Manufacturer datasheet')
+```
+
+## Working with stock
+
+```python
+from inventree.stock import StockItem, StockLocation
+
+item = StockItem(api, pk=99)
+
+# Adjust quantities
+item.countStock(500)      # Set absolute count
+item.addStock(15)         # Add 15 units
+item.removeStock(25)      # Remove 25 units
+
+# Transfer to another location
+dest = StockLocation(api, pk=12)
+item.transferStock(dest, quantity=50)
+```
+
+## Working with companies
+
+```python
+from inventree.company import Company, SupplierPart, ManufacturerPart
+
+# Create supplier and manufacturer
+supplier = Company.create(api, {
+    'name': 'X-Store',
+    'description': 'Online component supplier',
+    'is_supplier': 1,
+    'is_manufacturer': 0,
+    'is_customer': 0,
+})
+
+manufacturer = Company.create(api, {
+    'name': 'ACME Components',
+    'is_manufacturer': 1,
+    'is_supplier': 0,
+    'is_customer': 0,
+})
+
+# Link a supplier part and manufacturer part
+SupplierPart.create(api, {
+    'part': sofa.pk,
+    'supplier': supplier.pk,
+    'SKU': 'SOFA-001',
+})
+
+ManufacturerPart.create(api, {
+    'part': sofa.pk,
+    'manufacturer': manufacturer.pk,
+    'MPN': 'ACME-SOFA-XL',
+})
+```
+
+## Exploring available fields and methods
+
+Use `fieldNames()` and `fieldInfo()` to introspect what fields a model exposes, and `dir()` to discover available methods:
+
+```python
+from inventree.part import Part
+
+# List all field names
+for field in Part.fieldNames(api):
+    info = Part.fieldInfo(field, api)
+    print(field, '->', info['type'], '(read_only:', info['read_only'], ')')
+
+# Discover methods on an instance
+part = Part(api, 1)
+print([m for m in dir(part) if not m.startswith('_')])
+```
+
+## Currency support
+
+```python
+from inventree.currency import CurrencyManager
+
+manager = CurrencyManager(api)
+
+base = manager.getBaseCurrency()
+rates = manager.getExchangeRates()
+
+# Convert 12.54 AUD to CAD
+cad = manager.convertCurrency(12.54, 'AUD', 'CAD')
+
+# Force a refresh of exchange rates from the server
+manager.refreshExchangeRates()
+```

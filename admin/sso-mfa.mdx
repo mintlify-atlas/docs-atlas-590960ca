@@ -1,0 +1,201 @@
+---
+title: "SSO and Multi-Factor Authentication Setup for InvenTree"
+description: "Configure single sign-on with OAuth and OpenID providers and enforce multi-factor authentication via TOTP or email OTP to secure your InvenTree instance."
+---
+
+InvenTree supports both single sign-on (SSO) via third-party identity providers and multi-factor authentication (MFA) to harden login security. These features can be used independently or together. SSO is powered by [django-allauth](https://docs.allauth.org/en/latest/), which supports a wide range of OAuth and OpenID Connect providers. MFA is available to all users and can be made mandatory by an admin.
+
+## Single sign-on
+
+### Supported providers
+
+InvenTree SSO works with any provider supported by django-allauth, including (but not limited to):
+
+<CardGroup cols={3}>
+  <Card title="Google" icon="google" />
+  <Card title="GitHub" icon="github" />
+  <Card title="Microsoft / Azure AD" icon="windows" />
+  <Card title="GitLab" icon="gitlab" />
+  <Card title="Keycloak (OIDC)" icon="key" />
+  <Card title="Any OpenID / OAuth2 provider" icon="lock" />
+</CardGroup>
+
+For the full provider list and provider-specific configuration options, refer to the [django-allauth provider documentation](https://docs.allauth.org/en/latest/socialaccount/providers/index.html).
+
+### SSO configuration overview
+
+Setting up SSO requires actions both in your InvenTree configuration file and in the web UI.
+
+<Steps>
+  <Step title="Enable provider backends in the config file">
+    Add the required provider modules to the `social_backends` list in your InvenTree configuration file (or via the `INVENTREE_SOCIAL_BACKENDS` environment variable). Provider module names are prefixed with `allauth.socialaccounts.providers`.
+
+    Example enabling Google, GitHub, and Microsoft:
+
+    ```yaml
+    social_backends:
+      - allauth.socialaccount.providers.google
+      - allauth.socialaccount.providers.github
+      - allauth.socialaccount.providers.microsoft
+    ```
+
+    If a provider requires specific options, add them under `social_providers`:
+
+    ```yaml
+    social_providers:
+      microsoft:
+        TENANT: "your-tenant-id"
+    ```
+
+    <Warning>
+      The configuration file is only read at server startup. Restart the server after making changes.
+    </Warning>
+  </Step>
+  <Step title="Create an app with your identity provider">
+    Register a new OAuth/OIDC application with your chosen provider (Google Cloud Console, GitHub Developer Settings, Azure AD app registrations, etc.). The provider will issue a **client ID** and **client secret** (exact terminology varies by provider). Keep these values — you will need them in the next step.
+  </Step>
+  <Step title="Add a Social Application in InvenTree">
+    Navigate to the **Backend Admin Interface** at `/admin/` and open **Social Accounts → Social Applications → Add Social Application**.
+
+    Fill in the form:
+
+    | Field | Value |
+    |-------|-------|
+    | **Provider** | Select the matching provider type |
+    | **Name** | A label for this application — must match any custom `social_providers` name in your config file |
+    | **Client ID** | The client ID from your provider app |
+    | **Secret key** | The client secret from your provider app |
+    | **Sites** | Assign the site domain this application applies to (required) |
+
+    Save the entry. You can return and edit it at any time.
+  </Step>
+  <Step title="Configure the callback URL in your provider">
+    Your provider app needs to know the URL InvenTree will use as the OAuth callback. Set this in your provider's app settings. The callback URL follows the pattern:
+
+    ```
+    https://<your-inventree-host>/accounts/<provider>/login/callback/
+    ```
+
+    For example: `https://inventree.example.com/accounts/google/login/callback/`
+
+    <Note>
+      Your server does not need to be publicly accessible for this to work. A local URL such as `http://localhost:8000/accounts/github/login/callback/` is valid if your provider supports it.
+    </Note>
+
+    <Warning>
+      If your server uses HTTPS, the callback URL must also use HTTPS. Ensure `LOGIN_DEFAULT_HTTP_PROTOCOL` in your configuration matches your actual protocol.
+    </Warning>
+  </Step>
+  <Step title="Enable SSO in global settings">
+    In **System Settings → Login Settings**, enable the following:
+
+    | Setting | Description |
+    |---------|-------------|
+    | **Enable SSO** | Allow users to log in via configured SSO providers |
+    | **Enable SSO registration** | Allow new users to create accounts via SSO |
+    | **Auto-fill SSO user details** | Pre-populate username, first name, and last name from the provider profile |
+  </Step>
+  <Step title="Verify email configuration">
+    SSO requires functional email delivery to be active. Confirm your email settings are working before testing SSO logins. See [Global Settings](/admin/settings) for email setup details.
+  </Step>
+</Steps>
+
+### SSO group synchronisation
+
+InvenTree can synchronise group memberships from your identity provider (IdP) automatically. When a user logs in via SSO, their InvenTree group assignments are updated to match what the IdP provides.
+
+Enable and configure group sync in **System Settings → Login Settings**:
+
+| Setting | Description |
+|---------|-------------|
+| **Enable SSO group sync** | Turn on group synchronisation from the IdP |
+| **SSO group key** | The claim name in the IdP token that contains the group list (e.g. `groups`) |
+| **SSO group map** | A JSON mapping from IdP group names to InvenTree group names |
+| **Remove groups outside SSO** | Remove InvenTree group memberships that are not present in the IdP response |
+
+<Warning>
+  If **Remove groups outside SSO** is disabled, groups removed in the IdP will remain assigned in InvenTree. This can be a security risk if you rely on the IdP as the source of truth for access control.
+</Warning>
+
+#### Keycloak OIDC example
+
+Keycloak does not send group memberships to OIDC clients by default. To enable this:
+
+1. In the Keycloak admin console, create a new **Client Scope** named `groups`.
+2. Add a mapper of type **Group Membership** to that scope. Set the **Token claim name** to `groups`.
+3. Add the `groups` scope to each OIDC client that needs group data.
+
+<Note>
+  Keycloak prefixes group names with a forward slash. A group named `operators` is sent as `/operators`. Account for this in your **SSO group map** configuration, or name your Keycloak groups accordingly (e.g. `appname/rolename` → `/appname/rolename`).
+</Note>
+
+### SSO security considerations
+
+<Warning>
+  Use HTTPS for your InvenTree server when SSO is enabled. OAuth tokens are sensitive credentials — transmitting them over plain HTTP exposes your users to token interception attacks. Always set callback URLs to `https://` endpoints.
+</Warning>
+
+- SSO tokens are stored in the InvenTree database. Ensure your database is not exposed to the internet.
+- Any staff or superuser account can read client configurations and user tokens from the Backend Admin Interface. Protect these accounts with strong passwords and MFA.
+- Never share the InvenTree `SECRET_KEY`.
+- SSO errors are logged in the InvenTree error log, visible in the Admin Center.
+
+---
+
+## Multi-factor authentication
+
+InvenTree supports [TOTP (Time-based One-Time Password)](https://en.wikipedia.org/wiki/Time-based_One-Time_Password) and static backup codes as a second factor. TOTP is an open standard — users can generate tokens using any compliant authenticator app, hardware token, or password manager that supports TOTP.
+
+<Tip>
+  Keep the TOTP secret and backup codes separate from the account password. If both are stored in the same password manager, MFA provides little additional protection.
+</Tip>
+
+### Enforcing MFA for all users
+
+To require every user to set up MFA before they can access InvenTree:
+
+1. Open **System Settings → Login Settings**.
+2. Enable **Enforce Multi-Factor Authentication**.
+
+Once enabled, users who have not set up MFA will be redirected to the MFA setup page on their next login attempt.
+
+### How users enable TOTP
+
+<Steps>
+  <Step title="Open account settings">
+    Click the user avatar in the top-right corner and select **Settings → Account Settings**.
+  </Step>
+  <Step title="Add an authenticator app">
+    Under the **Multi-Factor Authentication** section, click **Add authenticator app**. A QR code is displayed.
+  </Step>
+  <Step title="Scan the QR code">
+    Open an authenticator app (such as Aegis, Google Authenticator, or Bitwarden) and scan the QR code, or enter the secret key manually.
+  </Step>
+  <Step title="Confirm the setup">
+    Enter the 6-digit code shown in your authenticator app to confirm the setup is working.
+  </Step>
+  <Step title="Save backup codes">
+    After confirming, InvenTree displays a set of static backup codes. Store these in a safe place — they allow account recovery if the TOTP device is lost.
+  </Step>
+</Steps>
+
+### Magic link / email OTP login
+
+InvenTree supports passwordless login via a **magic link** sent to the user's registered email address. This appears as a login option on the sign-in page when email delivery is configured. The magic link is single-use and expires after a short period.
+
+<Note>
+  Magic link login requires a valid email address on the user's account and working email delivery. If email is not configured, this option will not appear.
+</Note>
+
+### Admin recovery for locked-out users
+
+If a user loses both their TOTP device and their backup codes, they will be locked out of their account. An admin can recover the account by deleting the user's MFA tokens from the Backend Admin Interface:
+
+1. Go to `/admin/` (Backend Admin Interface).
+2. Under **OTP TOTP**, find and delete the **TOTP Device** entry for the user.
+3. Under **OTP Static**, find and delete any **Static Device** entries for the user.
+4. The user can now log in with their password and set up MFA again.
+
+<Warning>
+  Deleting MFA tokens via the Backend Admin Interface bypasses InvenTree's normal security logic. Only perform this action for verified users after confirming their identity through an out-of-band channel. Accounts with staff or superuser flags should have their tokens recovered with additional scrutiny.
+</Warning>

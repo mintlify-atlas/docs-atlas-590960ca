@@ -1,0 +1,452 @@
+---
+title: "InvenTree REST API Endpoints for Companies and Suppliers"
+description: "Create and query company records for suppliers, manufacturers, and customers, manage supplier parts and price breaks via /api/company/."
+---
+
+The Companies API manages the organisations your business interacts with: suppliers you buy from, manufacturers who produce the parts, and customers you sell to. A single Company record can carry any combination of these roles. Supplier Parts link a company's catalogue listing to your internal InvenTree part. All company endpoints are under `/api/company/`.
+
+## List companies
+
+```
+GET /api/company/
+```
+
+<CodeGroup>
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/company/?is_supplier=true&active=true"
+```
+
+```python Python
+from inventree.company import Company
+
+suppliers = Company.list(api, is_supplier=True, active=True)
+for c in suppliers:
+    print(c.pk, c.name)
+```
+
+</CodeGroup>
+
+### Query parameters
+
+<ParamField query="is_supplier" type="boolean">
+  Return only supplier companies.
+</ParamField>
+
+<ParamField query="is_manufacturer" type="boolean">
+  Return only manufacturer companies.
+</ParamField>
+
+<ParamField query="is_customer" type="boolean">
+  Return only customer companies.
+</ParamField>
+
+<ParamField query="active" type="boolean">
+  Return only active companies.
+</ParamField>
+
+<ParamField query="name" type="string">
+  Filter by company name (exact match).
+</ParamField>
+
+<ParamField query="search" type="string">
+  Full-text search across name, description, website, and tax ID.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Sort field. Common values: `name`, `parts_supplied`, `parts_manufactured`.
+</ParamField>
+
+### Response
+
+```json
+{
+  "count": 14,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "pk": 3,
+      "name": "ACME Components",
+      "description": "Electronic components manufacturer",
+      "website": "https://acme.example.com",
+      "phone": "+1-555-0100",
+      "email": "sales@acme.example.com",
+      "active": true,
+      "is_supplier": true,
+      "is_manufacturer": true,
+      "is_customer": false,
+      "parts_supplied": 42,
+      "parts_manufactured": 18,
+      "currency": "USD"
+    }
+  ]
+}
+```
+
+<ResponseField name="pk" type="integer">Unique company identifier.</ResponseField>
+<ResponseField name="name" type="string">Company name.</ResponseField>
+<ResponseField name="description" type="string">Short description.</ResponseField>
+<ResponseField name="website" type="string">Company website URL.</ResponseField>
+<ResponseField name="is_supplier" type="boolean">This company supplies parts to you.</ResponseField>
+<ResponseField name="is_manufacturer" type="boolean">This company manufactures parts.</ResponseField>
+<ResponseField name="is_customer" type="boolean">This company purchases from you.</ResponseField>
+<ResponseField name="parts_supplied" type="integer">Number of supplier parts linked to this company.</ResponseField>
+<ResponseField name="parts_manufactured" type="integer">Number of manufacturer parts linked to this company.</ResponseField>
+<ResponseField name="currency" type="string">Default currency code for this company.</ResponseField>
+
+## Get a single company
+
+```
+GET /api/company/{id}/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  https://inventree.example.com/api/company/3/
+```
+
+## Create a company
+
+```
+POST /api/company/
+```
+
+<CodeGroup>
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "X-Store",
+    "description": "Online electronics retailer",
+    "website": "https://xstore.example.com",
+    "is_supplier": true,
+    "is_manufacturer": false,
+    "is_customer": false,
+    "currency": "USD"
+  }' \
+  https://inventree.example.com/api/company/
+```
+
+```python Python
+from inventree.company import Company
+
+supplier = Company.create(api, {
+    'name': 'X-Store',
+    'description': 'Online electronics retailer',
+    'website': 'https://xstore.example.com',
+    'is_supplier': True,
+    'is_manufacturer': False,
+    'is_customer': False,
+    'currency': 'USD',
+})
+```
+
+</CodeGroup>
+
+### Request body fields
+
+<ParamField body="name" type="string" required>
+  Company name.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Short description.
+</ParamField>
+
+<ParamField body="website" type="string">
+  Company website URL.
+</ParamField>
+
+<ParamField body="phone" type="string">
+  Contact phone number.
+</ParamField>
+
+<ParamField body="email" type="string">
+  Contact email address.
+</ParamField>
+
+<ParamField body="is_supplier" type="boolean">
+  Mark this company as a supplier. Defaults to `false`.
+</ParamField>
+
+<ParamField body="is_manufacturer" type="boolean">
+  Mark this company as a manufacturer. Defaults to `false`.
+</ParamField>
+
+<ParamField body="is_customer" type="boolean">
+  Mark this company as a customer. Defaults to `false`.
+</ParamField>
+
+<ParamField body="active" type="boolean">
+  Whether the company is active. Defaults to `true`.
+</ParamField>
+
+<ParamField body="currency" type="string">
+  Default currency code (ISO 4217). Defaults to the global base currency.
+</ParamField>
+
+<ParamField body="link" type="string">
+  External URL for additional information.
+</ParamField>
+
+<ParamField body="tax_id" type="string">
+  Tax identification number or VAT number.
+</ParamField>
+
+## Update a company
+
+```
+PATCH /api/company/{id}/
+```
+
+```bash curl
+curl -X PATCH \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"email": "new-contact@xstore.example.com", "active": true}' \
+  https://inventree.example.com/api/company/3/
+```
+
+---
+
+## Supplier parts
+
+A Supplier Part links a supplier company's catalogue item (identified by their SKU) to an internal InvenTree part. A single InvenTree part can have supplier parts from multiple suppliers.
+
+### List supplier parts
+
+```
+GET /api/company/part/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/company/part/?supplier=3&part=42"
+```
+
+<ParamField query="supplier" type="integer">
+  Filter by supplier company primary key.
+</ParamField>
+
+<ParamField query="part" type="integer">
+  Filter by internal part primary key.
+</ParamField>
+
+<ParamField query="active" type="boolean">
+  Return only active supplier parts.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Search across SKU, manufacturer part number, and description.
+</ParamField>
+
+### Create a supplier part
+
+```
+POST /api/company/part/
+```
+
+<CodeGroup>
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "part": 42,
+    "supplier": 3,
+    "SKU": "RES-10K-0402-XSTORE",
+    "link": "https://xstore.example.com/products/RES-10K",
+    "packaging": "Tape & Reel",
+    "pack_quantity": "5000"
+  }' \
+  https://inventree.example.com/api/company/part/
+```
+
+```python Python
+from inventree.company import SupplierPart
+
+sp = SupplierPart.create(api, {
+    'part': 42,
+    'supplier': 3,
+    'SKU': 'RES-10K-0402-XSTORE',
+    'link': 'https://xstore.example.com/products/RES-10K',
+    'packaging': 'Tape & Reel',
+    'pack_quantity': '5000',
+})
+```
+
+</CodeGroup>
+
+<ParamField body="part" type="integer" required>
+  Primary key of the internal InvenTree part.
+</ParamField>
+
+<ParamField body="supplier" type="integer" required>
+  Primary key of the supplier company.
+</ParamField>
+
+<ParamField body="SKU" type="string" required>
+  Supplier's Stock Keeping Unit identifier.
+</ParamField>
+
+<ParamField body="link" type="string">
+  URL to the supplier's product page.
+</ParamField>
+
+<ParamField body="packaging" type="string">
+  Packaging type (e.g. `"Tape & Reel"`, `"Bulk"`).
+</ParamField>
+
+<ParamField body="pack_quantity" type="string">
+  Quantity per pack (as a string to handle non-integer pack sizes).
+</ParamField>
+
+<ParamField body="note" type="string">
+  Free-text notes.
+</ParamField>
+
+---
+
+## Manufacturer parts
+
+A Manufacturer Part links a manufacturer to an internal InvenTree part using the manufacturer's own part number (MPN).
+
+### Create a manufacturer part
+
+```
+POST /api/company/part/manufacturer/
+```
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "part": 42,
+    "manufacturer": 5,
+    "MPN": "ACME-RES-10K-0402"
+  }' \
+  https://inventree.example.com/api/company/part/manufacturer/
+```
+
+<ParamField body="part" type="integer" required>
+  Primary key of the internal InvenTree part.
+</ParamField>
+
+<ParamField body="manufacturer" type="integer" required>
+  Primary key of the manufacturer company.
+</ParamField>
+
+<ParamField body="MPN" type="string" required>
+  Manufacturer's Part Number.
+</ParamField>
+
+<ParamField body="link" type="string">
+  URL to the manufacturer's product page.
+</ParamField>
+
+---
+
+## Price breaks
+
+Supplier parts can have quantity-based price breaks. Each break defines a minimum order quantity and the unit price at that quantity.
+
+### List price breaks
+
+```
+GET /api/company/price-break/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/company/price-break/?part=7"
+```
+
+<ParamField query="part" type="integer">
+  Filter by supplier part primary key.
+</ParamField>
+
+### Create a price break
+
+```
+POST /api/company/price-break/
+```
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "part": 7,
+    "quantity": 1000,
+    "price": "0.012",
+    "price_currency": "USD"
+  }' \
+  https://inventree.example.com/api/company/price-break/
+```
+
+---
+
+## Contacts
+
+Each company can have multiple contacts associated with it.
+
+### List contacts
+
+```
+GET /api/company/contact/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/company/contact/?company=3"
+```
+
+<ParamField query="company" type="integer">
+  Filter by company primary key.
+</ParamField>
+
+### Create a contact
+
+```
+POST /api/company/contact/
+```
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "company": 3,
+    "name": "Jane Smith",
+    "email": "jane.smith@acme.example.com",
+    "phone": "+1-555-0101",
+    "role": "Sales"
+  }' \
+  https://inventree.example.com/api/company/contact/
+```
+
+<ParamField body="company" type="integer" required>
+  Primary key of the associated company.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  Contact's full name.
+</ParamField>
+
+<ParamField body="email" type="string">
+  Contact email address.
+</ParamField>
+
+<ParamField body="phone" type="string">
+  Contact phone number.
+</ParamField>
+
+<ParamField body="role" type="string">
+  Contact's role or title (e.g. `"Sales"`, `"Technical"`).
+</ParamField>

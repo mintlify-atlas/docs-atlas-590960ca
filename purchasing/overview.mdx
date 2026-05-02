@@ -1,0 +1,137 @@
+---
+title: "Purchasing: Manage Suppliers, Parts, and Purchase Orders"
+description: "Manage suppliers and manufacturer records, link them to InvenTree parts, create purchase orders, receive stock, and track purchase price history."
+---
+
+InvenTree's purchasing system provides end-to-end control over the procurement process — from defining the external companies you buy from, through linking their catalog entries to your internal parts, all the way to receiving physical stock and recording actual purchase costs. Every purchase receipt feeds directly into your inventory and pricing history.
+
+## Suppliers
+
+A **Supplier** is an external company from which you purchase parts or raw materials. Suppliers are managed under **Buy > Suppliers** in the main navigation.
+
+To create a supplier, click **New Supplier** and fill in at least a company name and description. If the supplier is also a manufacturer who sells directly, enable the **Is Manufacturer** checkbox on the same form.
+
+<Note>
+Only companies with the **Supplier** attribute enabled appear in purchase order supplier selection lists.
+</Note>
+
+## Manufacturer Records
+
+A **Manufacturer** is a company that produces parts. Manufacturer records let you track the original manufacturer of a component separately from who you actually buy it from — the same manufacturer part may be available from multiple distributors.
+
+Manufacturer records share the same company management interface as suppliers. A company can be both a supplier and a manufacturer simultaneously.
+
+## Supplier Parts
+
+A **Supplier Part** links one of your InvenTree parts to a specific SKU or catalog entry from a supplier. This is the record that appears on a purchase order line item.
+
+### Creating a Supplier Part
+
+You can create a supplier part from three places:
+
+1. The **Suppliers** tab on a Part detail page
+2. The **Supplied Parts** tab on a Supplier detail page
+3. The **Supplied Parts** tab on a Manufacturer detail page
+
+Click **New Supplier Part**, fill in the supplier, their part number (SKU), and any pricing or pack size information, then click **Submit**.
+
+### Pack Size
+
+Supplier parts can have a **pack size** defined. When ordering, quantities are specified in packs. If a supplier part has a pack size of 5 and you receive a quantity of 4, **20 units** are added to stock.
+
+### Supplier Part Availability
+
+InvenTree can store availability data for each supplier part. This can be updated manually from the supplier part detail page, or automatically via a plugin that queries supplier APIs. Availability information is displayed on the supplier part detail page.
+
+### Disabling a Supplier Part
+
+If a supplier part is no longer available for purchase, disable it rather than deleting it. Disabled supplier parts are excluded from new purchase orders but all existing order history is preserved.
+
+### Importing Supplier Parts
+
+If a supplier plugin is installed and configured, you can import supplier parts directly from the supplier's API. From a Part detail page, open the **Suppliers** tab and use the **Import Supplier Part** button to pull in the supplier's catalog entry along with its corresponding manufacturer part.
+
+## Purchase Orders
+
+A **Purchase Order (PO)** is a formal request to a supplier to deliver specific parts. Purchase orders convert supplier-side items into InvenTree stock.
+
+### Purchase Order Statuses
+
+| Status | Description |
+|---|---|
+| Pending | Created, not yet issued to the supplier |
+| In Progress | Issued to the supplier; awaiting delivery |
+| On Hold | Paused but still active |
+| Complete | All items received and order closed |
+| Cancelled | Order was cancelled |
+| Lost | Order was lost |
+| Returned | Order was returned |
+
+### Creating a Purchase Order
+
+<Steps>
+  <Step title="Open the Purchase Orders page">
+    Navigate to **Purchasing > Purchase Orders** in the sidebar.
+  </Step>
+  <Step title="Click New Purchase Order">
+    Click **New Purchase Order** and select a supplier. Only companies with the Supplier attribute are available.
+  </Step>
+  <Step title="Fill in order details">
+    Set the reference number, destination location, target date, responsible user, and currency (defaults to the supplier's currency if not specified).
+  </Step>
+  <Step title="Add line items">
+    On the order detail page, open the **Order Items** tab and click **Add Line Item**. Select the supplier part to order, specify quantity and unit price, then click **Submit**.
+
+    You can also upload a supplier-exported order file (CSV, TSV, XLS, XLSX, JSON, or YAML) to populate line items automatically.
+  </Step>
+  <Step title="Issue the order">
+    Click the **Issue** button to formally submit the order to the supplier. The status changes to **In Progress**.
+  </Step>
+</Steps>
+
+### Currency Handling
+
+The currency for each purchase order defaults to the supplier's currency. It can be overridden at the order level or individually per line item. When determining line item cost, the precedence is: line item currency → order currency → supplier currency → system default.
+
+### Receiving Stock
+
+When goods arrive, mark them as received to convert line items into stock items.
+
+<Tabs>
+  <Tab title="Receive all items">
+    Click the **Receive Items** button on the main order detail panel to receive all outstanding line items at once.
+  </Tab>
+  <Tab title="Receive individual items">
+    Click the receive icon on a specific line item row to receive just that item.
+  </Tab>
+</Tabs>
+
+When receiving, specify the storage location for incoming items. The location defaults to the order's **Destination** field, which in turn can be overridden per line item. Each received item is immediately created as a stock item in the selected location.
+
+The unit price paid is recorded against the new stock item. If the **Convert Currency** setting is enabled, the unit cost is converted to the system default currency at time of receipt.
+
+<Note>
+Received items are listed on the **Received Items** tab of the purchase order, with a direct link to the created stock items.
+</Note>
+
+### Completing an Order
+
+An order is marked **Complete** automatically once all line item quantities have been received. You can also manually complete an order before all items arrive by clicking the complete button on the order panel.
+
+### Duplicating a Purchase Order
+
+Use the **Duplicate Order** action (top-right menu on an order) to create a new order pre-populated with the same supplier and line items. The duplicate dialog lets you adjust parameters and control which line items are carried across.
+
+## Purchase Price History
+
+Every completed purchase receipt contributes to the **Purchase History** pricing data for the part. This historical cost information is visible on the part's **Pricing** tab and is used as one of the inputs when calculating the overall price range for the part.
+
+<Tip>
+Purchase price history is automatically factored into BOM cost roll-ups for assemblies that use the purchased part as a component.
+</Tip>
+
+## Order Scheduling
+
+Purchase orders support optional **Start Date** and **Target Date** fields. Orders whose target date has passed without completion are flagged as **overdue**, making it easy to identify delayed deliveries.
+
+The purchase order calendar view (accessible via the calendar icon on the order list page) shows orders with defined target dates, and can also be subscribed to as an external ICS calendar feed.

@@ -1,0 +1,191 @@
+---
+title: "Parts: Catalog, Categories, Parameters, and Pricing"
+description: "Learn how InvenTree Parts work — from categories and key fields to templates, parameters, trackability, images, BOM linkage, and pricing."
+---
+
+A **Part** is the fundamental unit of InvenTree. Every physical item, sub-assembly, or virtual resource you want to track in your inventory is represented as a Part. Parts are organized in hierarchical categories and carry attributes that govern how they behave across purchasing, manufacturing, and sales workflows.
+
+## Part Categories
+
+Part categories form a tree structure that you can tailor to match your organization's needs. Each category page lists all parts belonging to that category **and** any of its sub-categories, so you can view a broad class of items at once or drill down into a specific sub-category.
+
+Each row in the category part list shows:
+- Part name and description
+- Part image thumbnail
+- Part category path
+- Current stock level
+
+<Tip>
+Categories can be marked as **structural**, meaning they exist solely to organize the hierarchy. Parts cannot be assigned directly to a structural category — they must belong to a non-structural child category.
+</Tip>
+
+## Creating a Part
+
+<Steps>
+  <Step title="Open the Parts view">
+    Navigate to **Parts** in the main navigation menu.
+  </Step>
+  <Step title="Open the Add Parts menu">
+    Click the **Add Parts** dropdown above the parts table and select **Create Part**.
+  </Step>
+  <Step title="Fill out the creation form">
+    Enter the required fields. If **Create Initial Stock** is enabled in settings, you can also create an opening stock quantity at this point.
+  </Step>
+  <Step title="Add supplier data (optional)">
+    If the part is marked **Purchaseable**, the form offers an optional section to attach manufacturer and supplier information immediately.
+  </Step>
+  <Step title="Submit">
+    Click **Submit**. The browser redirects to the new part's detail page.
+  </Step>
+</Steps>
+
+Parts can also be imported from a CSV/Excel file via the data import wizard, or pulled in from a supplier directly when a compatible supplier plugin is installed.
+
+## Key Part Fields
+
+| Field | Description |
+|---|---|
+| Name | Human-readable part name |
+| Description | Short description of the part |
+| IPN (Internal Part Number) | Optional internal identifier |
+| Revision | Tracks design revisions of the same part |
+| Units of Measure | Dimensionless by default; supports physical units such as metres or litres |
+| Keywords | Search tags for the part |
+
+## Part Attributes
+
+Each part can have one or more behavioral attributes toggled on:
+
+<AccordionGroup>
+  <Accordion title="Template">
+    A **Template** part can have child **Variant** parts beneath it. Stock reported for a template includes the combined stock of all its variants. Serial numbers must be unique across the template and all of its variants.
+  </Accordion>
+  <Accordion title="Assembly">
+    An **Assembly** part can be manufactured from other component parts. It requires a Bill of Materials (BOM) listing the required sub-components and supports Build Orders.
+  </Accordion>
+  <Accordion title="Component">
+    A **Component** part can be used as a sub-component within the BOM of an assembly.
+  </Accordion>
+  <Accordion title="Trackable">
+    **Trackable** parts require every stock item to have either a serial number or a batch code. This unlocks detailed traceability and additional restrictions during build and purchase workflows.
+  </Accordion>
+  <Accordion title="Purchaseable">
+    A **Purchaseable** part can be linked to supplier parts and ordered via purchase orders.
+  </Accordion>
+  <Accordion title="Salable">
+    A **Salable** part can be added to sales orders.
+  </Accordion>
+  <Accordion title="Virtual">
+    A **Virtual** part does not physically exist (e.g. a process step, machine time, or software license) but is still tracked in the system.
+  </Accordion>
+  <Accordion title="Testable">
+    A **Testable** part can have test templates defined against it, allowing test results to be recorded on individual stock items.
+  </Accordion>
+</AccordionGroup>
+
+## Template Parts and Variants
+
+When the **Template** attribute is enabled on a part, a **Variants** tab appears on the part detail page. Click **New Variant** to create a child part using the duplicate-part form.
+
+Key behaviors of the template/variant relationship:
+- Stock for a template part includes all stock held under its variants
+- Serial numbers must be unique across the entire template/variant group
+- BOM line items can be marked **Inherited** so they automatically appear in all variant BOMs
+
+## Part Parameters
+
+Parts can be given structured parameters (e.g. resistance, voltage, dimensions) using parameter templates. Parameter templates define a name and optional unit; each part then stores specific values against those templates. This enables filtering and comparison across parts of the same category.
+
+## Part Images
+
+Each part can have an associated image displayed prominently on the part detail page and as thumbnails in table views.
+
+<Tabs>
+  <Tab title="Web interface">
+    Hover over the part image on the detail page to reveal upload options:
+
+    | Action | Description |
+    |---|---|
+    | Upload new image | Upload a file from your local computer |
+    | Select from existing | Reuse an image already stored in the database |
+    | Delete image | Remove the current image from the part |
+  </Tab>
+  <Tab title="Mobile app">
+    The InvenTree mobile app supports part image upload directly from device storage or the integrated camera.
+  </Tab>
+  <Tab title="API">
+    Image upload is supported via the REST API and the official Python client library.
+  </Tab>
+</Tabs>
+
+Thumbnail images are generated automatically from uploaded images to reduce server load in table views.
+
+## Bill of Materials Overview
+
+Any part marked as an **Assembly** can have a Bill of Materials (BOM) that lists all required sub-components. The BOM drives stock allocation during manufacturing — see the [Manufacturing overview](/manufacturing/overview) for full details.
+
+BOM line items support:
+- **Quantity** with optional attrition percentage and setup quantity
+- **Substitute** parts that can be used in place of the primary component
+- **Optional** and **Consumable** flags to control allocation behavior
+- **Inherited** items that propagate automatically to variant BOMs
+
+<Note>
+InvenTree validates the BOM with a checksum. Any change to a BOM line item marks the assembly as "not validated" until the user explicitly re-validates it.
+</Note>
+
+## Trackable Parts
+
+Marking a part as **Trackable** means:
+- Every stock item for that part **must** have a serial number or batch code
+- Serial numbers must be unique across the part and all its variants
+- Build orders have additional requirements when building trackable parts or consuming trackable components
+
+Serial numbers support flexible input patterns:
+
+| Pattern | Example | Result |
+|---|---|---|
+| Single value | `5` | `[5]` |
+| Comma-separated list | `1,3,5` | `[1, 3, 5]` |
+| Range | `1-5` | `[1, 2, 3, 4, 5]` |
+| Next available (`~`) | `~` (next is 8) | `[8]` |
+| From start + count | `4+3` | `[4, 5, 6, 7]` |
+
+## Locking Parts
+
+Parts can be locked to protect them from modification during production:
+
+- Locked parts cannot be deleted
+- BOM items cannot be created, edited, or deleted on a locked assembly
+- Parameters linked to a locked part cannot be created, edited, or deleted
+
+## Active vs Inactive Parts
+
+All parts are active by default. Marking a part inactive makes it unavailable for most actions while preserving its full history and data. This is recommended over deletion when a part becomes obsolete.
+
+## Pricing
+
+The **Pricing** tab on a part detail page aggregates pricing data from multiple sources:
+
+<CardGroup cols={2}>
+  <Card title="Internal Pricing" icon="tag">
+    Manually defined price breaks set by the user, independent of any external data. Can be configured to override all other pricing sources.
+  </Card>
+  <Card title="Supplier Pricing" icon="building-store">
+    Price breaks from linked supplier parts, automatically updated as supplier data changes.
+  </Card>
+  <Card title="Purchase History" icon="receipt">
+    Historical costs from completed purchase orders, giving a real-world view of what parts have actually cost.
+  </Card>
+  <Card title="BOM Pricing" icon="list-tree">
+    For assemblies, the cumulative cost of all BOM components. Visualized as a pie chart showing the minimum and maximum price contribution of each component.
+  </Card>
+</CardGroup>
+
+An **Overall Pricing** range is calculated from the minimum and maximum of all available data and is the primary input to BOM cost roll-ups. Manual minimum and maximum overrides can also be set.
+
+For salable parts, **Sale Price** breaks and **Sale History** (from completed sales orders) are shown separately.
+
+<Tip>
+Pricing data is cached in the database for performance. It updates automatically when underlying data changes (purchase receipts, sales completions, BOM edits) and can also be refreshed manually from the pricing overview.
+</Tip>

@@ -1,0 +1,421 @@
+---
+title: "InvenTree REST API Endpoints for Purchase and Sales Orders"
+description: "Create and manage purchase orders, sales orders, and return orders with line items and status transitions via /api/order/po/, /so/, and /ro/."
+---
+
+The Orders API covers the three main order types in InvenTree: Purchase Orders (inbound stock from suppliers), Sales Orders (outbound stock to customers), and Return Orders (goods returned from customers). All order endpoints are under `/api/order/`. Each order type has its own sub-path: `po/` for purchase orders, `so/` for sales orders, and `ro/` for return orders.
+
+---
+
+## Purchase orders
+
+Purchase orders track goods you intend to receive from a supplier.
+
+### List purchase orders
+
+```
+GET /api/order/po/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/order/po/?status=10&supplier=3"
+```
+
+<ParamField query="status" type="integer">
+  Filter by order status code (see status table below).
+</ParamField>
+
+<ParamField query="supplier" type="integer">
+  Filter by supplier company primary key.
+</ParamField>
+
+<ParamField query="assigned_to" type="integer">
+  Filter by the user the order is assigned to.
+</ParamField>
+
+<ParamField query="overdue" type="boolean">
+  Return only overdue orders when `true`.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Full-text search across reference, description, and supplier name.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Sort field. Common values: `reference`, `creation_date`, `target_date`, `status`.
+</ParamField>
+
+### Purchase order status codes
+
+| Code | Status |
+|------|--------|
+| 10 | Pending |
+| 20 | Placed |
+| 25 | On Hold |
+| 30 | Complete |
+| 40 | Cancelled |
+| 50 | Lost |
+| 60 | Returned |
+
+### Create a purchase order
+
+```
+POST /api/order/po/
+```
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "supplier": 3,
+    "reference": "PO-0042",
+    "description": "Q2 component restock",
+    "target_date": "2024-07-15",
+    "status": 10
+  }' \
+  https://inventree.example.com/api/order/po/
+```
+
+<ParamField body="supplier" type="integer" required>
+  Primary key of the supplier company.
+</ParamField>
+
+<ParamField body="reference" type="string" required>
+  Your internal purchase order reference number.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Free-text description.
+</ParamField>
+
+<ParamField body="target_date" type="string">
+  Expected delivery date (`YYYY-MM-DD`).
+</ParamField>
+
+<ParamField body="link" type="string">
+  External URL (e.g. supplier portal link).
+</ParamField>
+
+<ParamField body="responsible" type="integer">
+  User or group primary key responsible for this order.
+</ParamField>
+
+### Get a single purchase order
+
+```
+GET /api/order/po/{id}/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  https://inventree.example.com/api/order/po/42/
+```
+
+### Purchase order line items
+
+Line items specify which supplier parts are being ordered and in what quantity.
+
+#### List line items
+
+```
+GET /api/order/po-line/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/order/po-line/?order=42"
+```
+
+<ParamField query="order" type="integer">
+  Filter by purchase order primary key.
+</ParamField>
+
+#### Create a line item
+
+```
+POST /api/order/po-line/
+```
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "order": 42,
+    "part": 7,
+    "quantity": 1000,
+    "purchase_price": "0.015",
+    "purchase_price_currency": "USD"
+  }' \
+  https://inventree.example.com/api/order/po-line/
+```
+
+<ParamField body="order" type="integer" required>
+  Primary key of the purchase order.
+</ParamField>
+
+<ParamField body="part" type="integer" required>
+  Primary key of the supplier part being ordered.
+</ParamField>
+
+<ParamField body="quantity" type="number" required>
+  Quantity to order.
+</ParamField>
+
+<ParamField body="purchase_price" type="string">
+  Unit price as a decimal string (e.g. `"0.015"`).
+</ParamField>
+
+<ParamField body="purchase_price_currency" type="string">
+  ISO 4217 currency code (e.g. `"USD"`).
+</ParamField>
+
+<ParamField body="reference" type="string">
+  Optional reference for this line.
+</ParamField>
+
+---
+
+## Sales orders
+
+Sales orders track goods you are sending to a customer.
+
+### List sales orders
+
+```
+GET /api/order/so/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/order/so/?status=20&customer=8"
+```
+
+<ParamField query="status" type="integer">
+  Filter by order status code (see table below).
+</ParamField>
+
+<ParamField query="customer" type="integer">
+  Filter by customer company primary key.
+</ParamField>
+
+<ParamField query="overdue" type="boolean">
+  Return only overdue orders when `true`.
+</ParamField>
+
+### Sales order status codes
+
+| Code | Status |
+|------|--------|
+| 10 | Pending |
+| 20 | In Progress |
+| 25 | On Hold |
+| 30 | Shipped |
+| 40 | Complete |
+| 50 | Cancelled |
+| 60 | Lost |
+| 70 | Returned |
+
+### Create a sales order
+
+```
+POST /api/order/so/
+```
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customer": 8,
+    "reference": "SO-2024-0015",
+    "description": "Summer order",
+    "target_date": "2024-08-01"
+  }' \
+  https://inventree.example.com/api/order/so/
+```
+
+<ParamField body="customer" type="integer" required>
+  Primary key of the customer company.
+</ParamField>
+
+<ParamField body="reference" type="string" required>
+  Your internal sales order reference number.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Free-text description.
+</ParamField>
+
+<ParamField body="target_date" type="string">
+  Expected shipment date (`YYYY-MM-DD`).
+</ParamField>
+
+<ParamField body="customer_reference" type="string">
+  Customer's own order reference number.
+</ParamField>
+
+### Sales order line items
+
+#### List line items
+
+```
+GET /api/order/so-line/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/order/so-line/?order=15"
+```
+
+#### Create a line item
+
+```
+POST /api/order/so-line/
+```
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "order": 15,
+    "part": 42,
+    "quantity": 200,
+    "sale_price": "1.25",
+    "sale_price_currency": "USD"
+  }' \
+  https://inventree.example.com/api/order/so-line/
+```
+
+<ParamField body="order" type="integer" required>
+  Primary key of the sales order.
+</ParamField>
+
+<ParamField body="part" type="integer" required>
+  Primary key of the part being sold.
+</ParamField>
+
+<ParamField body="quantity" type="number" required>
+  Quantity to sell.
+</ParamField>
+
+<ParamField body="sale_price" type="string">
+  Unit sale price as a decimal string.
+</ParamField>
+
+<ParamField body="sale_price_currency" type="string">
+  ISO 4217 currency code.
+</ParamField>
+
+---
+
+## Return orders
+
+Return orders track goods that customers are sending back to you.
+
+### List return orders
+
+```
+GET /api/order/ro/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/order/ro/?status=10"
+```
+
+### Return order status codes
+
+| Code | Status |
+|------|--------|
+| 10 | Pending |
+| 20 | In Progress |
+| 25 | On Hold |
+| 30 | Complete |
+| 40 | Cancelled |
+
+### Create a return order
+
+```
+POST /api/order/ro/
+```
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customer": 8,
+    "reference": "RMA-2024-003",
+    "description": "Faulty units from SO-2024-0015"
+  }' \
+  https://inventree.example.com/api/order/ro/
+```
+
+<ParamField body="customer" type="integer" required>
+  Primary key of the customer company.
+</ParamField>
+
+<ParamField body="reference" type="string" required>
+  Your internal return order reference.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Free-text description of the return reason.
+</ParamField>
+
+### Return order line items
+
+#### Create a return order line item
+
+```
+POST /api/order/ro-line/
+```
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "order": 3,
+    "item": 101,
+    "quantity": 5,
+    "price": "1.25",
+    "price_currency": "USD"
+  }' \
+  https://inventree.example.com/api/order/ro-line/
+```
+
+<ParamField body="order" type="integer" required>
+  Primary key of the return order.
+</ParamField>
+
+<ParamField body="item" type="integer" required>
+  Primary key of the stock item being returned.
+</ParamField>
+
+<ParamField body="quantity" type="number" required>
+  Quantity being returned.
+</ParamField>
+
+---
+
+## Order status transitions
+
+Orders follow a linear status progression but can also be cancelled or placed on hold. Status is updated by `PATCH`ing the `status` field.
+
+```bash curl
+# Mark a purchase order as Placed
+curl -X PATCH \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"status": 20}' \
+  https://inventree.example.com/api/order/po/42/
+```
+
+<Note>
+Some status transitions trigger additional server-side actions (for example, marking a purchase order as Complete will receive outstanding line items into stock). Always verify the resulting stock state after completing an order.
+</Note>

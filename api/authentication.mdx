@@ -1,0 +1,172 @@
+---
+title: "InvenTree API Authentication: Tokens, Basic Auth, and OAuth"
+description: "Obtain an InvenTree API token, pass it in the Authorization header, use session or basic auth, and understand permission error responses."
+---
+
+Every request to the InvenTree API must be authenticated. The server supports three authentication methods: token-based (recommended), HTTP Basic, and session-based (for browser clients). Token authentication is the fastest and most practical for scripts and integrations because it avoids the overhead of re-validating credentials on every request.
+
+## Obtaining a token
+
+Send a `GET` request to `/api/user/token/` with HTTP Basic credentials. The server validates the username and password and returns a persistent token for that user account.
+
+```bash curl
+curl -u "admin:your-password" \
+  https://inventree.example.com/api/user/token/
+```
+
+```json
+{
+  "token": "inv-abc123def456..."
+}
+```
+
+<Note>
+The token is persistent — it does not expire automatically unless an administrator invalidates it. Store it securely and reuse it across sessions rather than fetching a new one on every run.
+</Note>
+
+Tokens can also be created or revoked from the InvenTree web interface under **User Settings → API Tokens** or from the Admin Center.
+
+## Token authentication (recommended)
+
+Pass the token in the `Authorization` header on every request, prefixed with the literal string `Token `:
+
+```bash curl
+curl -H "Authorization: Token inv-abc123def456..." \
+  https://inventree.example.com/api/part/
+```
+
+<CodeGroup>
+
+```javascript JavaScript (fetch)
+const token = 'inv-abc123def456...';
+
+const response = await fetch('https://inventree.example.com/api/part/', {
+  headers: { 'Authorization': `Token ${token}` }
+});
+
+const data = await response.json();
+```
+
+```python Python (requests)
+import requests
+
+token = 'inv-abc123def456...'
+headers = {'Authorization': f'Token {token}'}
+
+response = requests.get(
+    'https://inventree.example.com/api/part/',
+    headers=headers
+)
+data = response.json()
+```
+
+</CodeGroup>
+
+<Warning>
+The header value must be exactly `Token <value>` — the word "Token" followed by a single space. Using "Bearer" or omitting the prefix will result in a 401 error.
+</Warning>
+
+## Basic authentication
+
+You can pass a username and password directly on each request using HTTP Basic Auth. This is convenient for quick tests but slower than token auth because credentials are validated on every request.
+
+```bash curl
+curl -u "admin:your-password" \
+  https://inventree.example.com/api/stock/
+```
+
+```python Python (requests)
+import requests
+
+response = requests.get(
+    'https://inventree.example.com/api/stock/',
+    auth=('admin', 'your-password')
+)
+```
+
+## Session authentication
+
+Browser-based applications that already have an active InvenTree session (via the login page) can call the API without a token. The server reads the session cookie attached to the request automatically. This method is only suitable for JavaScript running on the same origin as the InvenTree instance.
+
+## OAuth 2.0 and OIDC
+
+<Warning>
+OAuth 2.0 / OIDC support is experimental and must be explicitly enabled on the server. See the InvenTree experimental features documentation before relying on it in production.
+</Warning>
+
+InvenTree ships with a default public client (`client_id: zDFnsiRheJIOKNx6aCQ0quBxECg1QBHtVFDPloJ6`) that uses the PKCE flow. Scopes follow the pattern `<type>:<action>:<role>`:
+
+| Example scope | Meaning |
+|---------------|---------|
+| `g:read` | Read access to all general resources |
+| `r:change:part` | Change parts |
+| `r:delete:stock` | Delete stock items |
+| `a:superuser` | Full administrative access |
+
+Consult the OpenAPI schema at `/api/schema/` for the exact scopes required by each endpoint.
+
+## Role-based permissions
+
+Authentication proves who you are; authorization controls what you can do. After a successful authentication, the API enforces role permissions. A user account without the `part.change` role cannot `PATCH /api/part/{id}/`, even if the token is valid.
+
+Retrieve the roles assigned to the currently authenticated user:
+
+```bash curl
+curl -H "Authorization: Token inv-abc123def456..." \
+  https://inventree.example.com/api/user/roles/
+```
+
+```json
+{
+  "roles": {
+    "part": ["view", "add", "change", "delete"],
+    "stock": ["view", "add"],
+    "order": ["view"]
+  },
+  "is_staff": false,
+  "is_superuser": false
+}
+```
+
+If an action is outside the user's permitted roles, the server responds with:
+
+```json
+HTTP 403 Forbidden
+{
+  "detail": "You do not have permission to perform this action."
+}
+```
+
+## Complete authentication flow
+
+<Steps>
+  <Step title="Request a token">
+    Send a `GET` request to `/api/user/token/` with Basic Auth credentials.
+
+    ```bash curl
+    curl -u "myuser:mypassword" \
+      https://inventree.example.com/api/user/token/
+    ```
+  </Step>
+
+  <Step title="Store the token securely">
+    Save the returned token value in an environment variable or secrets manager — never hard-code it in source files.
+
+    ```bash
+    export INVENTREE_TOKEN="inv-abc123def456..."
+    ```
+  </Step>
+
+  <Step title="Pass the token in every request">
+    Include the `Authorization: Token <value>` header on all subsequent API calls.
+
+    ```bash curl
+    curl -H "Authorization: Token $INVENTREE_TOKEN" \
+      https://inventree.example.com/api/part/
+    ```
+  </Step>
+
+  <Step title="Handle 401 and 403 errors">
+    A `401 Unauthorized` response means authentication failed — check that the token is valid and correctly formatted. A `403 Forbidden` response means the user lacks the required role permission for the requested action.
+  </Step>
+</Steps>

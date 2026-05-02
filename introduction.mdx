@@ -1,0 +1,73 @@
+---
+title: "InvenTree: Self-Hosted Open Source Inventory System"
+description: "InvenTree is a self-hosted, open-source inventory management system for parts tracking, stock control, purchasing, sales, and manufacturing."
+---
+
+InvenTree is a powerful, open-source inventory management system designed for makers, small businesses, and engineering teams. It gives you full control over your parts catalog, stock levels, purchase and sales orders, and manufacturing builds — all from a clean web interface backed by a complete REST API.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/start/installation">
+    Install InvenTree and get your inventory system running in minutes.
+  </Card>
+  <Card title="Parts & BOM" icon="microchip" href="/parts/overview">
+    Organize your component catalog with categories, parameters, and bill of materials.
+  </Card>
+  <Card title="Stock Control" icon="boxes-stacked" href="/stock/overview">
+    Track stock items across locations with full traceability and serial numbers.
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/introduction">
+    Integrate with InvenTree using the REST API or the Python client library.
+  </Card>
+  <Card title="Manufacturing" icon="gears" href="/manufacturing/overview">
+    Manage build orders and allocate stock to production using BOM-driven workflows.
+  </Card>
+  <Card title="Plugin System" icon="plug" href="/plugins/overview">
+    Extend InvenTree with custom plugins using a rich set of built-in mixins.
+  </Card>
+</CardGroup>
+
+## What is InvenTree?
+
+InvenTree stores your parts, tracks where your stock is, and connects purchasing and sales to your inventory in real time. It runs entirely on your own infrastructure — no subscription, no vendor lock-in.
+
+<CardGroup cols={3}>
+  <Card title="Parts catalog" icon="layer-group">
+    Hierarchical categories, custom parameters, pricing, and BOM management for every component.
+  </Card>
+  <Card title="Stock tracking" icon="warehouse">
+    Cascading locations, serialized items, batch codes, expiry tracking, and full movement history.
+  </Card>
+  <Card title="Orders" icon="file-invoice">
+    Purchase orders from suppliers and sales orders to customers, with return order support.
+  </Card>
+  <Card title="Manufacturing" icon="industry">
+    Build orders consume stock according to the BOM and produce finished goods automatically.
+  </Card>
+  <Card title="Reporting" icon="file-chart-column">
+    Generate PDF reports and print labels using custom Jinja2 templates.
+  </Card>
+  <Card title="Integrations" icon="webhook">
+    REST API, Python client library, barcode scanning, and a flexible plugin architecture.
+  </Card>
+</CardGroup>
+
+## Get started in three steps
+
+<Steps>
+  <Step title="Install InvenTree">
+    Use Docker Compose for the fastest setup, or install on bare metal with the one-line installer.
+    See [Installation](/start/installation) for all options.
+  </Step>
+  <Step title="Configure your instance">
+    Set your site name, email, currency, and admin credentials in the configuration file or environment variables.
+    See [Configuration](/start/configuration) for all options.
+  </Step>
+  <Step title="Add your first parts">
+    Create part categories, add parts with parameters and suppliers, then receive stock into locations.
+    See [Parts overview](/parts/overview) to get started.
+  </Step>
+</Steps>
+
+<Note>
+  InvenTree is MIT-licensed and completely free. The source code is available on [GitHub](https://github.com/inventree/InvenTree).
+</Note>

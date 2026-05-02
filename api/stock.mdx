@@ -1,0 +1,393 @@
+---
+title: "InvenTree REST API Endpoints for Stock Items and Locations"
+description: "Manage stock items and locations via GET/POST /api/stock/ — includes add, remove, count, and transfer adjustments with serial and batch filtering."
+---
+
+The Stock API manages physical inventory: individual stock items (tracked by quantity, serial number, or batch), the locations they are stored in, and adjustment operations that move, count, add, or remove stock. All stock endpoints are under `/api/stock/` and location endpoints under `/api/stock/location/`.
+
+## List stock items
+
+```
+GET /api/stock/
+```
+
+<CodeGroup>
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/stock/?location=5&part=42&limit=100"
+```
+
+```python Python
+from inventree.stock import StockItem
+
+items = StockItem.list(api, location=5, part=42)
+for item in items:
+    print(item.pk, item.quantity, item.serial, item.batch)
+```
+
+</CodeGroup>
+
+### Query parameters
+
+<ParamField query="part" type="integer">
+  Filter by part primary key.
+</ParamField>
+
+<ParamField query="location" type="integer">
+  Filter by stock location primary key.
+</ParamField>
+
+<ParamField query="in_stock" type="boolean">
+  When `true`, return only items with quantity greater than zero.
+</ParamField>
+
+<ParamField query="serialized" type="boolean">
+  Return only serialised (or non-serialised) items.
+</ParamField>
+
+<ParamField query="serial" type="string">
+  Filter by serial number (exact match).
+</ParamField>
+
+<ParamField query="batch" type="string">
+  Filter by batch code.
+</ParamField>
+
+<ParamField query="supplier_part" type="integer">
+  Filter by supplier part primary key.
+</ParamField>
+
+<ParamField query="expired" type="boolean">
+  Return only expired (or non-expired) stock items.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Full-text search across serial number, batch, and notes.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Sort field. Prefix with `-` for descending. Common values: `quantity`, `batch`, `updated`.
+</ParamField>
+
+<ParamField query="limit" type="integer">
+  Maximum results per page.
+</ParamField>
+
+<ParamField query="offset" type="integer">
+  Number of results to skip.
+</ParamField>
+
+### Response
+
+```json
+{
+  "count": 48,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "pk": 101,
+      "part": 42,
+      "part_detail": { "pk": 42, "name": "Resistor 10k", "IPN": "RES-0402-10K" },
+      "location": 5,
+      "location_detail": { "pk": 5, "name": "Shelf B2", "pathstring": "Warehouse A / Shelf B2" },
+      "quantity": 2500.0,
+      "serial": null,
+      "batch": "2024-01",
+      "status": 10,
+      "status_text": "OK",
+      "updated": "2024-03-15T10:22:00Z",
+      "expiry_date": null
+    }
+  ]
+}
+```
+
+<ResponseField name="pk" type="integer">Unique stock item identifier.</ResponseField>
+<ResponseField name="part" type="integer">Primary key of the associated part.</ResponseField>
+<ResponseField name="location" type="integer">Primary key of the stock location.</ResponseField>
+<ResponseField name="quantity" type="number">Current quantity in this stock item.</ResponseField>
+<ResponseField name="serial" type="string">Serial number (for serialised parts; `null` otherwise).</ResponseField>
+<ResponseField name="batch" type="string">Batch code for this stock item.</ResponseField>
+<ResponseField name="status" type="integer">Numeric status code (10 = OK, 50 = Attention, 55 = Damaged, 60 = Destroyed, 65 = Rejected, 70 = Lost, 85 = Returned).</ResponseField>
+<ResponseField name="expiry_date" type="string">ISO 8601 date when the item expires, or `null`.</ResponseField>
+
+## Get a single stock item
+
+```
+GET /api/stock/{id}/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  https://inventree.example.com/api/stock/101/
+```
+
+## Create a stock item
+
+```
+POST /api/stock/
+```
+
+<CodeGroup>
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "part": 42,
+    "location": 5,
+    "quantity": 500,
+    "batch": "2024-06",
+    "status": 10
+  }' \
+  https://inventree.example.com/api/stock/
+```
+
+```python Python
+from inventree.stock import StockItem
+
+item = StockItem.create(api, {
+    'part': 42,
+    'location': 5,
+    'quantity': 500,
+    'batch': '2024-06',
+    'status': 10,
+})
+```
+
+</CodeGroup>
+
+### Request body fields
+
+<ParamField body="part" type="integer" required>
+  Primary key of the part this stock item belongs to.
+</ParamField>
+
+<ParamField body="location" type="integer">
+  Primary key of the stock location. Leave blank for unlocated stock.
+</ParamField>
+
+<ParamField body="quantity" type="number" required>
+  Initial quantity. For serialised items this must be `1`.
+</ParamField>
+
+<ParamField body="serial" type="string">
+  Serial number. Required if the part tracks individual serial numbers.
+</ParamField>
+
+<ParamField body="batch" type="string">
+  Batch/lot code.
+</ParamField>
+
+<ParamField body="status" type="integer">
+  Status code. Defaults to `10` (OK).
+</ParamField>
+
+<ParamField body="expiry_date" type="string">
+  Expiry date in `YYYY-MM-DD` format.
+</ParamField>
+
+<ParamField body="purchase_price" type="string">
+  Purchase price per unit (decimal string, e.g. `"12.50"`).
+</ParamField>
+
+<ParamField body="purchase_price_currency" type="string">
+  ISO 4217 currency code (e.g. `"USD"`).
+</ParamField>
+
+<ParamField body="notes" type="string">
+  Free-text notes.
+</ParamField>
+
+---
+
+## Stock locations
+
+Locations form a hierarchical tree. A location can have a parent, making it possible to model aisles, shelves, bins, and drawers.
+
+### List locations
+
+```
+GET /api/stock/location/
+```
+
+```bash curl
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/stock/location/?parent=0"
+```
+
+<ParamField query="parent" type="integer">
+  Return children of this location pk. Pass `0` or omit for root-level locations.
+</ParamField>
+
+<ParamField query="structural" type="boolean">
+  Filter by structural (container-only) locations that cannot hold stock directly.
+</ParamField>
+
+### Create a location
+
+```
+POST /api/stock/location/
+```
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Shelf B2",
+    "description": "Second shelf in row B",
+    "parent": 3
+  }' \
+  https://inventree.example.com/api/stock/location/
+```
+
+---
+
+## Stock adjustments
+
+All quantity changes — whether adding received goods, counting physical stock, removing consumed items, or transferring between locations — are performed via the `/api/stock/adjust/` endpoint. Send a `POST` request with an `action` and a list of items.
+
+<Warning>
+Stock adjustments are permanent and tracked in the stock tracking history. They cannot be undone via the API.
+</Warning>
+
+### Add stock
+
+Increase quantity for one or more items (e.g. after a goods receipt).
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "action": "add",
+    "items": [
+      {"pk": 101, "quantity": 250}
+    ],
+    "notes": "Received from PO-0042"
+  }' \
+  https://inventree.example.com/api/stock/adjust/
+```
+
+### Remove stock
+
+Decrease quantity (e.g. when items are consumed or issued).
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "action": "remove",
+    "items": [
+      {"pk": 101, "quantity": 50}
+    ],
+    "notes": "Issued to production"
+  }' \
+  https://inventree.example.com/api/stock/adjust/
+```
+
+### Count stock
+
+Set an absolute quantity (e.g. after a physical stocktake).
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "action": "count",
+    "items": [
+      {"pk": 101, "quantity": 2500}
+    ],
+    "notes": "Monthly stocktake"
+  }' \
+  https://inventree.example.com/api/stock/adjust/
+```
+
+### Transfer stock
+
+Move items to a different location. Include the destination `location` pk in each item entry.
+
+```bash curl
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "action": "transfer",
+    "items": [
+      {"pk": 101, "quantity": 100, "location": 8}
+    ],
+    "notes": "Moved to secondary warehouse"
+  }' \
+  https://inventree.example.com/api/stock/adjust/
+```
+
+<CodeGroup>
+
+```python Python (add)
+item = StockItem(api, pk=101)
+item.addStock(250, notes='Received from PO-0042')
+```
+
+```python Python (remove)
+item.removeStock(50, notes='Issued to production')
+```
+
+```python Python (count)
+item.countStock(2500, notes='Monthly stocktake')
+```
+
+```python Python (transfer)
+from inventree.stock import StockLocation
+dest = StockLocation(api, pk=8)
+item.transferStock(dest, quantity=100)
+```
+
+</CodeGroup>
+
+### Adjustment action reference
+
+| Action | Effect |
+|--------|--------|
+| `add` | Increase item quantity |
+| `remove` | Decrease item quantity |
+| `count` | Set absolute quantity (stocktake) |
+| `transfer` | Move items to a new location |
+
+---
+
+## Generating serial numbers and batch codes
+
+InvenTree can suggest the next serial number or a new batch code via dedicated endpoints.
+
+```bash curl
+# Suggest next serial number for part 42
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"part": 42}' \
+  https://inventree.example.com/api/generate/serial-number/
+```
+
+```bash curl
+# Generate a batch code
+curl -X POST \
+  -H "Authorization: Token <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{}' \
+  https://inventree.example.com/api/generate/batch-code/
+```
+
+## Export stock data
+
+```bash curl
+# Export all stock in location 5 as CSV
+curl -H "Authorization: Token <your-token>" \
+  "https://inventree.example.com/api/stock/?location=5&format=csv" \
+  -o stock-location-5.csv
+```

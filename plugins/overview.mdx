@@ -1,0 +1,182 @@
+---
+title: "InvenTree Plugin System: Overview and Architecture"
+description: Learn how InvenTree's plugin system works — plugin types, the lifecycle from discovery to activation, available mixins, and the InvenTreePlugin base class.
+---
+
+InvenTree ships with an extensible plugin architecture that lets you integrate custom behaviour directly into your InvenTree installation without touching core code. Plugins can add new API endpoints, respond to inventory events, drive label printers, schedule background tasks, and much more — all while staying decoupled from the main codebase so they survive upgrades cleanly.
+
+## Plugin sources
+
+Plugins are loaded from three distinct sources at server startup:
+
+<CardGroup cols={3}>
+  <Card title="Built-in plugins" icon="box">
+    Shipped inside the InvenTree source tree under `plugin/builtin/`. Always enabled; required for core functionality.
+  </Card>
+  <Card title="PyPI packages" icon="package">
+    Installed into the Python environment with `pip`. Recommended for production — upgrades are straightforward and dependencies are handled automatically.
+  </Card>
+  <Card title="Local directory" icon="folder">
+    Files placed in `data/plugins/` (or a custom path set via `INVENTREE_PLUGIN_DIR`) are discovered automatically. Useful during development.
+  </Card>
+</CardGroup>
+
+<Note>
+  Sample plugins under `plugin/samples/` are also loaded when the server runs in debug mode. They demonstrate mixin usage and serve as starting points, but are never loaded in production.
+</Note>
+
+<Warning>
+  Third-party plugins are developed and maintained by independent developers. InvenTree does not provide support for them and cannot guarantee their quality or security. Use third-party plugins at your own risk.
+</Warning>
+
+## Plugin lifecycle
+
+The following steps happen every time the InvenTree server starts:
+
+<Steps>
+  <Step title="Discovery">
+    The plugin registry scans all configured sources: built-in paths, installed Python packages that expose the `inventree_plugins` entry point, and the local plugins directory.
+  </Step>
+  <Step title="Loading">
+    Each discovered plugin class is imported. If a class inherits from `InvenTreePlugin`, it is eligible for registration.
+  </Step>
+  <Step title="PluginConfig creation">
+    A `PluginConfig` database record is created (or updated) for every discovered plugin. This record stores the enabled/disabled state and any persisted settings.
+  </Step>
+  <Step title="Activation">
+    Plugins whose `PluginConfig` record has `active = True` are fully initialised and their mixins are registered with the relevant subsystems (barcode scanner, event dispatcher, scheduler, etc.).
+  </Step>
+</Steps>
+
+<Note>
+  Newly discovered plugins are **disabled by default**. A user with staff privileges must enable them through the admin interface before they take effect.
+</Note>
+
+## The InvenTreePlugin base class
+
+Every plugin must inherit from `InvenTreePlugin`, which is defined in `src/backend/InvenTree/plugin/plugin.py`. The class composes three base classes:
+
+| Class | Responsibility |
+|---|---|
+| `MetaBase` | Provides `NAME`, `SLUG`, `TITLE` and related metadata accessors |
+| `MixinBase` | Manages mixin registration and the `add_mixin` / `mixin_enabled` machinery |
+| `VersionMixin` | Enforces `MIN_VERSION` / `MAX_VERSION` compatibility checks against the running InvenTree instance |
+
+The recommended import path is stable across releases:
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import ActionMixin, SettingsMixin  # add whichever mixins you need
+```
+
+### Metadata constants
+
+Declare these class-level constants to describe your plugin. All are optional except `NAME`.
+
+```python
+class MyPlugin(InvenTreePlugin):
+
+    NAME = 'MyPlugin'              # Internal reference name (required)
+    SLUG = 'myplugin'              # Used in URLs and setting keys; falls back to slugified NAME
+    TITLE = 'My Plugin'            # Human-readable display name
+    DESCRIPTION = 'Does something useful'
+    VERSION = '1.0.0'              # Semantic version string recommended
+    AUTHOR = 'Your Name'
+    PUBLISH_DATE = '2024-01-01'
+    WEBSITE = 'https://example.com/myplugin'
+    LICENSE = 'MIT'
+    MIN_VERSION = '0.13.0'         # Oldest InvenTree version supported
+    MAX_VERSION = None             # No upper bound
+```
+
+## PluginMixinEnum values
+
+The `PluginMixinEnum` enumeration (in `plugin/plugin.py`) lists every mixin type the system recognises. These string values are used internally to register and query mixin capabilities:
+
+```python
+class PluginMixinEnum(StringEnum):
+    BASE = 'base'
+    ACTION = 'action'
+    API_CALL = 'api_call'
+    APP = 'app'
+    BARCODE = 'barcode'
+    CURRENCY_EXCHANGE = 'currencyexchange'
+    EVENTS = 'events'
+    EXPORTER = 'exporter'
+    ICON_PACK = 'icon_pack'
+    LABELS = 'labels'
+    LOCATE = 'locate'
+    MACHINE = 'machine'
+    MAIL = 'mail'
+    NAVIGATION = 'navigation'
+    NOTIFICATION = 'notification'
+    REPORT = 'report'
+    SCHEDULE = 'schedule'
+    SETTINGS = 'settings'
+    SETTINGS_CONTENT = 'settingscontent'
+    SUPPLIER = 'supplier'
+    STATE_TRANSITION = 'statetransition'
+    SUPPLIER_BARCODE = 'supplier-barcode'
+    URLS = 'urls'
+    USER_INTERFACE = 'ui'
+    VALIDATION = 'validation'
+```
+
+## Available plugin mixins
+
+Each mixin adds a distinct area of functionality. Combine as many as your plugin needs:
+
+<AccordionGroup>
+  <Accordion title="ActionMixin — custom API actions">
+    Expose a named action reachable by POSTing to `/api/action/`. Implement `perform_action`, `get_info`, and `get_result`.
+  </Accordion>
+  <Accordion title="BarcodeMixin — barcode scanning">
+    Handle custom barcode formats. Implement `scan` to decode incoming barcode data, or `generate` to produce a custom internal format.
+  </Accordion>
+  <Accordion title="EventMixin — respond to server events">
+    React to database lifecycle events (`part_part.created`, `build.completed`, etc.) via `process_event`. Use `wants_process_event` to filter which events are enqueued for processing.
+  </Accordion>
+  <Accordion title="LabelPrintingMixin — label printing">
+    Drive physical or virtual label printers. Override `print_label` for per-item printing, or `print_labels` for batch output. Set `BLOCKING_PRINT = False` to offload to the background worker.
+  </Accordion>
+  <Accordion title="NavigationMixin — sidebar links">
+    Add entries to the InvenTree navigation header using the `NAVIGATION` list constant.
+  </Accordion>
+  <Accordion title="NotificationMixin — send notifications">
+    Deliver notifications (email, Slack, etc.) when InvenTree system events occur. Implement `send_notification` and optionally `filter_targets`.
+  </Accordion>
+  <Accordion title="ReportMixin — custom report context">
+    Inject extra context variables into report and label templates at print time via `add_report_context` and `add_label_context`.
+  </Accordion>
+  <Accordion title="ScheduleMixin — scheduled tasks">
+    Register functions in `SCHEDULED_TASKS` to run on intervals or at fixed times via the background worker.
+  </Accordion>
+  <Accordion title="SettingsMixin — persistent configuration">
+    Persist plugin settings to the database using the `SETTINGS` (global) and `USER_SETTINGS` (per-user) dictionaries. Access values with `get_setting` / `set_setting`.
+  </Accordion>
+</AccordionGroup>
+
+For the full list of mixins including `AppMixin`, `APICallMixin`, `UrlsMixin`, `ValidationMixin`, and more, see the [Mixins reference](/plugins/mixins).
+
+## Enabling and disabling plugins
+
+Plugin support must first be activated in the InvenTree server configuration before any custom plugins are loaded. Once enabled:
+
+1. Navigate to **Settings → Plugin Settings** in the InvenTree web interface.
+2. Locate the plugin in the list. Newly discovered plugins appear as disabled.
+3. Toggle the **Active** switch to enable or disable the plugin.
+4. Restart the web server and background worker for the change to take effect.
+
+<Tip>
+  In container environments (such as Docker), enable the **Check Plugins on Startup** option so that plugin packages listed in `plugins.txt` are automatically installed each time the container starts.
+</Tip>
+
+## Mandatory plugins
+
+Some built-in plugins are mandatory — they are always enabled and cannot be disabled through the UI because InvenTree core features depend on them (for example, the built-in barcode plugin).
+
+Third-party plugins can also be marked mandatory in the configuration file. Once listed there, they are automatically enabled on startup and the user cannot disable them through the interface.
+
+## Third-party plugin discovery
+
+Known third-party InvenTree plugins are listed on the [InvenTree website](https://inventree.org/plugins.html). PyPI plugins are discoverable via the `Framework :: InvenTree` classifier tag — browse all of them at the [InvenTree PyPI search page](https://pypi.org/search/?c=Framework+%3A%3A+InvenTree).

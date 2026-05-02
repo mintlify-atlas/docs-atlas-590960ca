@@ -1,0 +1,151 @@
+---
+title: "Sales Orders, Shipments, and Return Orders in InvenTree"
+description: "Track customer records, manage sales orders and line items, allocate stock to shipments, complete deliveries, and handle return orders in InvenTree."
+---
+
+InvenTree's sales system tracks the outbound flow of inventory — from recording who your customers are, through creating sales orders and allocating specific stock items, to shipping completed orders and handling returned goods. Every shipment that leaves your warehouse is accounted for and traceable back to the originating order.
+
+## Customers
+
+A **Customer** is an external company or individual to whom you sell parts or services. Customer records are managed under **Sales > Customers** in the main navigation.
+
+To create a customer, click **New Customer** and provide at minimum a company name and description. Customer records can hold multiple addresses, which are used when assigning shipping addresses to sales orders and individual shipments.
+
+<Note>
+Only companies with the **Customer** attribute enabled appear in sales order customer selection lists.
+</Note>
+
+## Sales Orders
+
+A **Sales Order (SO)** is a formal record of a customer's request to purchase specific parts. Sales orders drive the stock allocation and shipping workflow.
+
+### Sales Order Statuses
+
+| Status | Description |
+|---|---|
+| Pending | Created, not yet finalized or issued |
+| In Progress | Issued and being processed |
+| On Hold | Paused but still active |
+| Shipped | Items have been shipped but the order is not fully closed |
+| Complete | Fully completed and closed |
+| Cancelled | Cancelled and closed |
+| Lost | Order was lost |
+| Returned | Order was returned |
+
+### Creating a Sales Order
+
+<Steps>
+  <Step title="Open the Sales Orders page">
+    Navigate to **Sales > Sales Orders** in the sidebar.
+  </Step>
+  <Step title="Click New Sales Order">
+    Click **New Sales Order** and select the customer. Only companies with the Customer attribute are available.
+  </Step>
+  <Step title="Fill in order details">
+    Set the reference number, target date, shipping address, currency (defaults to the customer's currency if set), and any other relevant fields.
+  </Step>
+  <Step title="Add line items">
+    On the order detail page, open the **Line Items** tab and click **Add Line Item**. Select a part — only parts with the **Salable** attribute are available. Specify the quantity and unit price, then click **Submit**.
+  </Step>
+</Steps>
+
+### Currency and Address
+
+The currency for a sales order defaults to the customer's default currency. Shipping addresses are selected from the addresses stored on the linked customer record and can be specified at both the order level and the individual shipment level.
+
+## Shipments
+
+Sales orders are fulfilled through one or more **Shipments**. A shipment groups the stock items that will be sent to the customer in a single delivery.
+
+### Creating a Shipment
+
+<Steps>
+  <Step title="Open the Pending Shipments tab">
+    On the sales order detail page, click the **Pending Shipments** tab.
+  </Step>
+  <Step title="Create a new shipment">
+    Click **New Shipment**, enter a reference number, and optionally add a tracking number. Click **Submit**.
+  </Step>
+</Steps>
+
+Multiple shipments can be created for a single order, allowing line items to be delivered in separate batches.
+
+### Shipment Data Fields
+
+| Field | Description |
+|---|---|
+| Reference | Sequential shipment number within the order (starts at 1) |
+| Shipment Address | Override address for this specific shipment |
+| Tracking Number | Carrier tracking reference |
+| Invoice Number | Invoice reference for this shipment |
+| Link | Optional URL to an external resource |
+
+### Allocating Stock to a Shipment
+
+Once shipments exist, stock must be allocated to cover the order line items.
+
+<Tabs>
+  <Tab title="Allocate existing stock">
+    Click the allocate button on a line item row. Select the specific stock item(s) to allocate and choose which shipment they belong to. For serialized parts, individual serial numbers are selected.
+  </Tab>
+  <Tab title="Create a build order">
+    If the required stock doesn't exist yet, click the build order button on a line item row to generate a build order for the required quantity. Once the build is complete, the resulting stock can be allocated.
+  </Tab>
+</Tabs>
+
+### Checking a Shipment
+
+Before completing a shipment, it can be marked as **Checked** to indicate that its contents have been verified. Use the shipment actions menu and select **Check**. The shipment records which user performed the check and when. Shipments can be **Unchecked** if re-verification is needed.
+
+<Note>
+A global setting can require that shipments are checked before they can be completed.
+</Note>
+
+### Completing a Shipment
+
+On the **Pending Shipments** tab, click the complete button on the desired shipment, fill in the completion form, and click **Submit**. The shipment is marked as sent and the stock items move out of inventory. Completed shipments appear on the **Completed Shipments** tab.
+
+## Completing a Sales Order
+
+Once all shipments have been completed, click **Complete Order** on the order detail page, confirm, and click **Submit**. The order status changes to **Complete** and is closed.
+
+<Warning>
+If a global setting requires that all items are shipped before the order can be completed, an error will be shown if any line items remain unshipped.
+</Warning>
+
+## Cancelling a Sales Order
+
+Open the order actions menu (next to the Complete Order button), select **Cancel Order**, confirm, and click **Submit**. Cancelled orders cannot be re-opened.
+
+## Return Orders
+
+InvenTree supports **Return Orders** to manage the process of goods being sent back by a customer. Return orders are linked to the original customer and track which items are being returned and why. Received returns can be inspected and either returned to stock or written off.
+
+## Order Scheduling
+
+Sales orders support optional **Start Date** and **Target Date** fields:
+- **Start Date**: when work on the order is scheduled to begin
+- **Target Date**: when the order is expected to be completed and shipped
+
+Orders whose target date has passed without completion are flagged as **overdue**.
+
+The sales order calendar view shows orders with defined target dates and can be subscribed to externally as an ICS calendar feed at:
+
+```
+/api/order/calendar/sales-order/calendar.ics
+```
+
+Append `?include_completed=True` to include completed orders in the feed.
+
+## Sale Pricing History
+
+Each completed sales order contributes to the **Sale History** pricing data for any parts included in the order. This data is visible on the part's **Pricing** tab under **Sale History**, providing a record of the prices at which parts have actually been sold over time.
+
+<CardGroup cols={2}>
+  <Card title="Sale Price Breaks" icon="tag">
+    For salable parts, quantity-based sale price breaks can be configured on the part's Pricing tab to define the standard sale price at various order quantities.
+  </Card>
+  <Card title="Sale History" icon="receipt">
+    Historical sale prices from completed orders are automatically recorded and available for analysis on the part's Pricing tab.
+  </Card>
+</CardGroup>

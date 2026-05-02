@@ -1,0 +1,128 @@
+---
+title: "Stock Management: Items, Locations, and Adjustments"
+description: "Understand how InvenTree tracks stock items across hierarchical locations, manages adjustments, enforces traceability, and records a full item history."
+---
+
+A **Stock Item** is a physical instance of a Part held at a specific location in a specific quantity. While a Part describes *what* something is, a Stock Item records *how much* you have and *where* it is. A single Part can have many associated stock items spread across different locations, suppliers, or batch groups.
+
+## Stock Item Details
+
+Each stock item carries the following information:
+
+| Field | Description |
+|---|---|
+| Part | The Part this stock item is an instance of |
+| Location | Where the stock item is physically stored |
+| Quantity | How many items are in stock |
+| Supplier | The supplier this item was purchased from (if applicable) |
+| Supplier Part | The specific supplier part reference |
+| Serial Number | Unique identifier for serialized (trackable) items |
+| Batch Code | Group identifier for batch-tracked items |
+| Status | Current status of the stock item |
+| Last Updated | Date the quantity was last changed |
+| Last Stocktake | Date the item was last physically counted |
+
+## Stock Locations
+
+Stock locations represent physical places where items are stored — bins, shelves, drawers, rooms, or entire warehouses. Locations are arranged in a hierarchical tree: each location can contain any number of sub-locations.
+
+<Note>
+Stock queries automatically include all items in child locations. Viewing a warehouse location will show stock from every shelf, drawer, and bin beneath it.
+</Note>
+
+Locations support:
+- **Custom icons** from the Tabler icon library (e.g. `ti:bookmark:filled`) for easy visual identification in the interface
+- **Stock Location Types** to standardize icons and metadata across multiple locations of the same kind (e.g. all standard shelf locations share one type)
+- **External** flag to indicate that items at that location may not be immediately available for use
+- **Structural** flag for organizational nodes that cannot hold stock items directly — only their sub-locations can
+
+## Stock Adjustments
+
+InvenTree provides several adjustment operations accessible via the **Stock Options** dropdown on any stock item table.
+
+<Tabs>
+  <Tab title="Add Stock">
+    Increase the in-stock quantity for one or more stock items — for example, returning parts to a bin. Each item's quantity is increased by the specified amount, and a tracking entry is recorded.
+  </Tab>
+  <Tab title="Remove Stock">
+    Decrease the in-stock quantity — for example, taking parts from stock for use. The quantity is reduced by the specified amount and the change is logged.
+  </Tab>
+  <Tab title="Count Stock">
+    Perform a stocktake by recording the actual counted quantity for each item. The quantity field is pre-filled with the current known value to speed up the process.
+  </Tab>
+  <Tab title="Move Stock">
+    Transfer one or more stock items to a different location in a single operation. Each item is moved and a tracking entry is added to its history.
+  </Tab>
+  <Tab title="Merge Stock">
+    Combine two or more stock items of the same part into a single item. All items must reference the same part and must not be serialized, allocated to an order, installed in another item, or currently in production.
+
+    The merge form allows mismatched suppliers or statuses to be accepted if needed (disabled by default). The resulting merged item gets the sum of all input quantities.
+  </Tab>
+</Tabs>
+
+All adjustments are automatically recorded in the stock tracking history.
+
+## Serialized Stock Items
+
+When a Part is marked **Trackable**, every stock item for that part must carry either a serial number or a batch code (or both).
+
+### Serial Numbers
+
+Serial numbers uniquely identify a single stock item. They are not required to be numeric — the default implementation treats them as incrementing integers, but custom serial number schemes can be implemented via a validation plugin.
+
+Serial numbers within a part (including all variants) must be unique by default. A global setting can enforce uniqueness across all parts in the system.
+
+**Input patterns for serial number entry:**
+
+| Pattern | Example | Result |
+|---|---|---|
+| Single value | `42` | `42` |
+| Comma-separated | `1, 2, 45` | `1, 2, 45` |
+| Range (inclusive) | `10-15` | `10, 11, 12, 13, 14, 15` |
+| Start + count | `10+3` | `10, 11, 12, 13` |
+| Next available | `~` (next = 100) | `100` |
+| Next + count | `~+5` (next = 100) | `100, 101, 102, 103, 104, 105` |
+| Combined | `1, 4-6, ~+2` | Combines all patterns |
+
+### Batch Codes
+
+Batch codes group a set of stock items without requiring per-item uniqueness. Multiple stock items — even across different parts — can share a batch code. Batch codes persist when a stock item is split.
+
+Batch codes can be generated automatically using a configurable template pattern. By default the pattern uses the current date. Custom batch code generation can be implemented via a plugin.
+
+## Expiry Dates
+
+Stock items can be assigned an expiry date, after which the item may be flagged as expired. Expired stock can be filtered out of availability calculations as needed.
+
+## Stock Tracking History
+
+Every adjustment to a stock item automatically creates a **Stock Tracking** entry. This gives a complete, immutable audit trail of everything that has happened to an item.
+
+Tracking entries record:
+- The type of event (manual adjustment, order receipt, build consumption, transfer, etc.)
+- The user who performed the action
+- The date and time of the action
+- The quantity change
+
+<Tabs>
+  <Tab title="Per stock item">
+    Open a stock item's detail page and navigate to the **Stock Tracking** tab to see all events for that specific item.
+  </Tab>
+  <Tab title="Per part">
+    Open a part's detail page and navigate to the **Stock History** tab to see all tracking events across every stock item ever linked to that part — including items that have since been deleted.
+  </Tab>
+</Tabs>
+
+<Note>
+Tracking entries for a deleted stock item are still visible in the Part tracking history. This preserves historical records even if the individual stock item is removed.
+</Note>
+
+## Test Results on Stock Items
+
+For parts marked as **Testable**, test templates can be defined against the part. Test results can then be recorded against individual stock items, allowing pass/fail and measurement data to be attached to specific serialized units.
+
+Test result history is accessible from the stock item detail page and is also surfaced in the manufacturing workflow when completing build outputs.
+
+## Stock Availability
+
+InvenTree provides several mechanisms to determine whether stock is available for use, taking into account allocations to build orders and sales orders. Stock in external locations is visually flagged in allocation views to indicate it may not be immediately accessible.

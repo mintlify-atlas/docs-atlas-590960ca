@@ -1,0 +1,111 @@
+{
+  "projectType": "saas",
+  "projectName": "InvenTree",
+  "projectDescription": "Open-source inventory management system providing parts tracking, stock control, purchasing, sales, manufacturing, and a powerful plugin/API ecosystem.",
+  "theme": "maple",
+  "primaryColor": "#6c543c",
+  "lightColor": "#434344",
+  "darkColor": "#c9c0b1",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "introduction",
+              "start/installation",
+              "start/configuration",
+              "start/docker"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "parts/overview",
+              "stock/overview",
+              "manufacturing/overview",
+              "purchasing/overview",
+              "sales/overview"
+            ]
+          },
+          {
+            "group": "Reporting & Labels",
+            "pages": [
+              "report/overview",
+              "report/templates",
+              "report/barcodes"
+            ]
+          },
+          {
+            "group": "Administration",
+            "pages": [
+              "admin/settings",
+              "admin/user-management",
+              "admin/sso-mfa",
+              "admin/backup"
+            ]
+          },
+          {
+            "group": "Plugins",
+            "pages": [
+              "plugins/overview",
+              "plugins/installation",
+              "plugins/developing",
+              "plugins/mixins"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api/introduction",
+              "api/authentication",
+              "api/python-client"
+            ]
+          },
+          {
+            "group": "Endpoints",
+            "pages": [
+              "api/parts",
+              "api/stock",
+              "api/orders",
+              "api/companies"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Parts and component catalog with categories, parameters, and BOM management",
+    "Stock tracking with serialized items, locations, and full traceability",
+    "Purchase order management with supplier and manufacturer tracking",
+    "Sales order and return order management",
+    "Manufacturing / build order system with BOM-driven stock allocation",
+    "REST API with OpenAPI schema and Python client library",
+    "Plugin system with mixins for barcode, labels, notifications, and more",
+    "Report and label generation via custom templates",
+    "Docker-based and bare-metal deployment options",
+    "Mobile app companion (iOS/Android)"
+  ],
+  "publicApiSurface": [
+    "GET/POST /api/part/ — Parts catalog",
+    "GET/POST /api/stock/ — Stock items",
+    "GET/POST /api/order/ — Purchase and sales orders",
+    "GET/POST /api/build/ — Build/manufacturing orders",
+    "GET/POST /api/company/ — Suppliers, manufacturers, customers",
+    "GET/POST /api/bom/ — Bill of Materials",
+    "GET/POST /api/report/ — Report templates",
+    "GET /api/schema/ — OpenAPI schema",
+    "GET /api/ — Server info",
+    "InvenTreePlugin base class — Plugin development API",
+    "ActionMixin, BarcodeMixin, EventMixin, LabelMixin, ReportMixin — Plugin mixins",
+    "inventree Python package — REST API client library"
+  ]
+}

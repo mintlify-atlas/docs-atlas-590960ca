@@ -1,0 +1,193 @@
+---
+title: "Backup and Restore Your InvenTree Database and Files"
+description: "Run manual or scheduled InvenTree backups, list available snapshots, and restore from a previous database and media archive using the invoke command."
+---
+
+InvenTree provides built-in backup and restore functionality through the [django-dbbackup](https://archmonger.github.io/django-dbbackup/5.0.0/) library. A backup captures both the database and all uploaded media files (images, attachments, documents) into files that can be stored locally or in a remote storage backend. Regular backups are your primary defence against data loss.
+
+<Note>
+  A *backup* is different from a *data migration*. Migration exports a database-agnostic JSON file useful for moving between database engines. Backup exports a native database dump and a media archive — it is intended for point-in-time recovery of an existing installation.
+</Note>
+
+<Warning>
+  Always restore a backup on the **same version** of InvenTree that created it. Different versions may have incompatible database schemas. Restoring a backup from a different version is unsupported and may cause data corruption or a broken installation.
+</Warning>
+
+## What gets backed up
+
+A full InvenTree backup consists of two files:
+
+| Component | Contents |
+|-----------|----------|
+| **Database dump** | All structured data: parts, stock, orders, users, settings, history |
+| **Media archive** | All uploaded files: part images, attachments, report templates, label templates |
+
+Both files are required for a complete restore. Running `invoke backup` creates both automatically.
+
+## Running a manual backup
+
+From the server command line (activate the virtual environment first if using a bare-metal installation):
+
+```bash
+invoke backup
+```
+
+For Docker deployments:
+
+```bash
+docker exec -it inventree-server invoke backup
+```
+
+To see all available options:
+
+```bash
+invoke backup --help
+```
+
+<Tip>
+  Run a manual backup before every upgrade. If the upgrade fails or introduces a regression, you can restore the pre-upgrade state cleanly.
+</Tip>
+
+## Backup storage location
+
+By default, backups are written to the local filesystem in the directory configured by `INVENTREE_BACKUP_DIR`. You can change this and use remote storage backends such as Amazon S3 or Google Cloud Storage.
+
+<Tabs>
+  <Tab title="Local filesystem (default)">
+    Backups are stored in a local directory. Set the path via `INVENTREE_BACKUP_DIR` in your configuration file or as an environment variable.
+
+    ```yaml
+    backup_dir: /path/to/backup/directory
+    ```
+  </Tab>
+  <Tab title="Amazon S3">
+    Install the required package:
+
+    ```bash
+    pip install django-storages[s3]
+    ```
+
+    Then configure the storage backend and options:
+
+    ```yaml
+    backup_storage: storages.backends.s3boto3.S3Boto3Storage
+    backup_options:
+      bucket_name: "your-s3-bucket"
+      region_name: "us-east-1"
+    ```
+  </Tab>
+  <Tab title="Google Cloud Storage">
+    Install the required package:
+
+    ```bash
+    pip install django-storages[google]
+    ```
+
+    Then configure the backend:
+
+    ```yaml
+    backup_storage: storages.backends.gcloud.GoogleCloudStorage
+    backup_options:
+      bucket_name: "your-gcs-bucket"
+      project_id: "your-gcp-project-id"
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+  `django-storages` is not installed by default. Install the appropriate extra for the backend you want to use. The InvenTree project does not provide direct support for third-party storage backends — refer to the [django-storages documentation](https://django-storages.readthedocs.io/) for backend-specific options.
+</Note>
+
+## Listing available backups
+
+To see all backup files currently available in the configured storage location:
+
+```bash
+invoke listbackups
+```
+
+This lists both database dump files and media archive files with their timestamps.
+
+## Restoring from a backup
+
+<Warning>
+  Restoring a backup overwrites your current database and media files. There is no undo. Run a fresh backup of the current state before restoring if there is any data you want to preserve.
+</Warning>
+
+<Steps>
+  <Step title="Stop the InvenTree server">
+    Bring down the web server (and the background worker) before restoring to prevent new writes during the restore process.
+  </Step>
+  <Step title="Ensure version compatibility">
+    Confirm that the InvenTree version you are running matches the version that created the backup. Check with `invoke version` or by looking at the backup filename (if timestamp-based naming is used).
+  </Step>
+  <Step title="Run the restore command">
+    ```bash
+    invoke restore
+    ```
+
+    For Docker deployments:
+
+    ```bash
+    docker exec -it inventree-server invoke restore
+    ```
+
+    To see all available options, including how to target a specific backup file:
+
+    ```bash
+    invoke restore --help
+    ```
+  </Step>
+  <Step title="Restart the server">
+    Start the web server and background worker. Verify the restore by checking that expected data (parts, stock, settings) is present.
+  </Step>
+</Steps>
+
+## Automatic daily backups
+
+InvenTree can run a backup automatically every day without manual intervention.
+
+<Steps>
+  <Step title="Enable automated backup">
+    In **System Settings → Server Settings**, enable **Automatic backup**. This setting is off by default.
+  </Step>
+  <Step title="Set retention period">
+    Configure **Backup retention days** to control how many days of backup files are kept before older ones are automatically deleted.
+  </Step>
+</Steps>
+
+<Note>
+  Automated daily backups are performed by the background task worker. If the worker process is not running, backups will not be created on schedule. Check the task queue status in **Admin Center → Background Tasks** if you suspect backups are not running.
+</Note>
+
+## Backup during upgrades
+
+When you run an InvenTree upgrade (via Docker or bare-metal), a backup is automatically performed before the upgrade steps execute. This ensures you have a recovery point if the upgrade fails.
+
+To skip the automatic pre-upgrade backup (not recommended):
+
+```bash
+invoke update --skip-backup
+```
+
+## Configuration reference
+
+The following options can be set in the InvenTree configuration file or as environment variables to control backup behaviour:
+
+| Setting | Description |
+|---------|-------------|
+| `INVENTREE_BACKUP_STORAGE` | Storage backend class (default: local filesystem) |
+| `INVENTREE_BACKUP_DIR` | Directory for local backup storage |
+| `INVENTREE_BACKUP_OPTIONS` | Dict of options passed to the storage backend |
+| `INVENTREE_BACKUP_CONNECTOR_OPTIONS` | Dict of options passed to the database connector |
+| `INVENTREE_BACKUP_SEND_EMAIL` | Send an email to the site admin when a backup or restore error occurs |
+| `INVENTREE_BACKUP_EMAIL_PREFIX` | Subject-line prefix for backup-related notification emails |
+| `INVENTREE_BACKUP_GPG_RECIPIENT` | GPG recipient for encrypted backups |
+| `INVENTREE_BACKUP_DATE_FORMAT` | Date format string used in backup filenames |
+| `INVENTREE_BACKUP_DATABASE_FILENAME_TEMPLATE` | Template for database backup filenames |
+| `INVENTREE_BACKUP_MEDIA_FILENAME_TEMPLATE` | Template for media backup filenames |
+| `INVENTREE_BACKUP_RESTORE_ALLOW_NEWER_VERSION` | Allow restoring a backup from a newer InvenTree version (dangerous) |
+
+<Warning>
+  Setting `INVENTREE_BACKUP_RESTORE_ALLOW_NEWER_VERSION` to `True` is dangerous. Restoring a backup from a newer version can cause hard-to-diagnose data loss or schema corruption. Use only as a last resort and only when you fully understand the schema differences involved.
+</Warning>

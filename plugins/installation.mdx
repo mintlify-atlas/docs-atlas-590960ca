@@ -1,0 +1,189 @@
+---
+title: "Installing and Managing InvenTree Plugins from PyPI"
+description: Enable plugin support, install from PyPI or git, use the local directory, and manage plugin state through the InvenTree admin interface.
+---
+
+Plugins extend InvenTree without modifying its core code, but they need to be installed into the same Python environment that the InvenTree server uses. This page covers every supported installation method, from simple PyPI packages to locally sourced files, and explains how to manage plugin state through the admin interface.
+
+## Prerequisites
+
+<Warning>
+  Plugin support is **disabled by default**. A system administrator must enable it in the server configuration before the InvenTree server is started. Without this step, no custom plugins will be discovered or loaded.
+</Warning>
+
+To enable plugin support, set the appropriate option in your InvenTree configuration file or environment variables. Refer to the [configuration guide](/start/configuration) for the exact key names.
+
+After enabling plugin support, both the **web server** and **background worker** must be restarted whenever new plugins are installed or activated. Plugins are discovered only at startup.
+
+## Installation methods
+
+### Method 1 — PyPI package (recommended)
+
+Installing via `pip` is the recommended approach for production. Dependencies are resolved automatically, upgrades are straightforward, and the plugin travels cleanly between environments.
+
+<Steps>
+  <Step title="Add the package to plugins.txt">
+    By default, InvenTree reads a `plugins.txt` file located in the same directory as your server configuration file. Add the package name — optionally pinned to a version:
+
+    ```text plugins.txt
+    inventree-brother-plugin
+    my-inventree-plugin==2.1.0
+    git+https://github.com/myorg/my-plugin.git@main
+    ```
+  </Step>
+  <Step title="Install the packages">
+    Run the InvenTree invoke task, which installs everything listed in `plugins.txt`:
+
+    ```bash
+    invoke plugins
+    ```
+
+    Alternatively, install a single package directly:
+
+    ```bash
+    pip install my-inventree-plugin
+    ```
+  </Step>
+  <Step title="Restart the server">
+    Restart the web server and background worker so InvenTree can discover the newly installed plugin.
+  </Step>
+  <Step title="Enable the plugin">
+    Navigate to **Settings → Plugin Settings** in the web interface and activate the plugin. See [Managing plugins](#managing-plugins) below.
+  </Step>
+</Steps>
+
+<Tip>
+  When you run `invoke update` to upgrade InvenTree itself, the plugins listed in `plugins.txt` are also updated automatically.
+</Tip>
+
+### Method 2 — Install from a git URL
+
+PIP supports installing directly from a version control URL. This is useful when a plugin is not published to PyPI, or when you need a specific branch or commit:
+
+```bash
+pip install git+https://github.com/myorg/my-inventree-plugin.git@main
+```
+
+Pin to a specific tag or commit hash for reproducible deployments:
+
+```bash
+pip install git+https://github.com/myorg/my-inventree-plugin.git@v1.2.3
+```
+
+You can also add a git URL directly to `plugins.txt`:
+
+```text plugins.txt
+git+https://github.com/myorg/my-inventree-plugin.git@main
+```
+
+### Method 3 — Web interface installation
+
+Admin users can install plugins without shell access, directly from the Plugin Settings page.
+
+<Steps>
+  <Step title="Open Plugin Settings">
+    Navigate to **Settings → Plugin Settings** and click **Install Plugin**.
+  </Step>
+  <Step title="Enter the package details">
+    Enter the package name in the form. You can include an optional version pin. For packages on PyPI, the path field can be left blank — pip will resolve it automatically. For git packages, provide the full git URL as the path.
+  </Step>
+  <Step title="Confirm installation">
+    Submit the form. InvenTree appends the package reference to your `plugins.txt` file and triggers an installation. Restart the server when prompted.
+  </Step>
+</Steps>
+
+<Note>
+  Only users with **superuser** privileges can install or manage plugins through the web interface.
+</Note>
+
+### Method 4 — Local directory
+
+Place plugin files directly in the `data/plugins/` directory inside your InvenTree data volume. InvenTree discovers all Python files there automatically.
+
+```bash
+# Copy a single-file plugin into the local plugins directory
+cp my_plugin.py /path/to/inventree-data/plugins/
+```
+
+<Warning>
+  Loading plugins from the local directory is **not recommended for production**. The directory is excluded from Git version tracking, and files placed there do not benefit from pip's dependency resolution. Use PyPI or a git URL instead wherever possible.
+</Warning>
+
+<Note>
+  When running InvenTree in Docker, the `plugins/` directory is automatically created inside the mounted data volume. Any `.py` files placed there are loaded when the container starts.
+</Note>
+
+### Method 5 — Custom plugin directory
+
+To load plugins from a directory outside the InvenTree source tree (recommended if you cannot use pip), set the `INVENTREE_PLUGIN_DIR` environment variable:
+
+```bash
+export INVENTREE_PLUGIN_DIR=/opt/my-inventree-plugins
+```
+
+This is preferable to the default `data/plugins/` location because the directory can be version-controlled independently and mounted into Docker containers as a named volume.
+
+### Built-in plugins
+
+Built-in plugins ship under `src/backend/InvenTree/plugin/builtin/` and are always enabled. They require no installation step. Sample plugins under `plugin/samples/` are also available when the server runs in debug mode, providing working examples for every major mixin type.
+
+## Container environments
+
+In Docker and similar environments, the Python virtual environment inside the container is ephemeral — it is recreated each time the container is rebuilt. To ensure plugins survive container restarts:
+
+1. List every required plugin in `plugins.txt`.
+2. Enable the **Check Plugins on Startup** option in Plugin Settings.
+
+With this option active, InvenTree installs all packages from `plugins.txt` each time the container starts before the server begins accepting requests.
+
+## Managing plugins
+
+Once installed, plugins are managed through the InvenTree admin interface:
+
+<Steps>
+  <Step title="Navigate to Plugin Settings">
+    Go to **Settings → Plugin Settings**. All discovered plugins are listed here, showing their name, version, and current active state.
+  </Step>
+  <Step title="Enable a plugin">
+    Click the toggle or edit button next to a plugin and set its status to **Active**. Newly discovered plugins are disabled by default.
+  </Step>
+  <Step title="Restart the server">
+    After changing plugin state, restart the web server and background worker for the change to take effect.
+  </Step>
+  <Step title="Configure plugin settings">
+    If the plugin implements `SettingsMixin`, a settings panel appears on its detail page. Fill in any required values (marked with `required: True`) before the plugin will operate correctly.
+  </Step>
+</Steps>
+
+<Tip>
+  Check the plugin's `check_settings()` return value if a plugin appears active but is not functioning — it returns a tuple of `(is_valid, missing_settings)` listing any required settings that have not been provided.
+</Tip>
+
+## Editable installs for development
+
+When actively developing a plugin, install it in editable mode so the InvenTree development server picks up code changes without requiring reinstallation:
+
+```bash
+# From the root directory of your plugin project (where setup.py or pyproject.toml lives)
+pip install --editable .
+```
+
+An editable install does not copy the source files into the environment; it loads them directly from your working directory and watches for changes. This integrates seamlessly with the InvenTree development server's auto-reload behaviour.
+
+## Verifying installation
+
+After installation and server restart, verify the plugin is discoverable:
+
+```bash
+# Check that the plugin entry point is registered
+pip show my-inventree-plugin
+
+# List all registered entry points for inventree_plugins
+python -c "from importlib.metadata import entry_points; [print(ep) for ep in entry_points().get('inventree_plugins', [])]"
+```
+
+If the plugin does not appear in the Plugin Settings list, confirm that:
+
+- The package exposes an `inventree_plugins` entry point in its `setup.cfg` or `pyproject.toml`
+- The server and background worker have been restarted after installation
+- Plugin support is enabled in the server configuration

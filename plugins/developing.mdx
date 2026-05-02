@@ -1,0 +1,267 @@
+---
+title: "Developing Custom InvenTree Plugins: A Complete Guide"
+description: Build an InvenTree plugin step by step — from metadata and mixin selection to local testing, entry point registration, and PyPI publishing.
+---
+
+Developing a custom InvenTree plugin requires familiarity with Python and — for more advanced use cases — Django. This guide walks you through creating a plugin, choosing the right mixins, structuring the package for distribution, and testing your work against a running InvenTree instance.
+
+## Plan before you code
+
+Before writing a single line, decide exactly what your plugin needs to do and which mixins cover that need. Choosing the right mixins reduces the amount of custom code you have to maintain and keeps your plugin compatible through InvenTree upgrades.
+
+Consider these questions:
+
+- Does it expose a custom REST action? → `ActionMixin`
+- Does it decode or generate a barcode format? → `BarcodeMixin`
+- Does it react to inventory changes (part created, build completed…)? → `EventMixin`
+- Does it drive a label printer? → `LabelPrintingMixin`
+- Does it add pages to the web UI navigation? → `NavigationMixin`
+- Does it run periodic background jobs? → `ScheduleMixin`
+- Does it need user-configurable settings? → `SettingsMixin`
+- Does it call an external REST API? → `APICallMixin`
+- Does it add custom URL endpoints? → `UrlsMixin`
+
+A plugin can mix in as many of these as needed — they are designed to compose cleanly.
+
+## Creating a minimal plugin
+
+The smallest valid plugin inherits from `InvenTreePlugin` and declares at minimum a `NAME`:
+
+```python
+from plugin import InvenTreePlugin
+
+
+class MyPlugin(InvenTreePlugin):
+    """A minimal InvenTree plugin."""
+
+    NAME = 'MyPlugin'
+    SLUG = 'myplugin'
+    TITLE = 'My Plugin'
+    DESCRIPTION = 'Does something useful'
+    VERSION = '1.0.0'
+    AUTHOR = 'Your Name'
+    WEBSITE = 'https://example.com/myplugin'
+    LICENSE = 'MIT'
+```
+
+This plugin does nothing yet, but it is valid: InvenTree will discover it, create a `PluginConfig` record, and display it in the Plugin Settings list.
+
+## Required and optional metadata
+
+Metadata is declared as class-level constants. The values are read by InvenTree at plugin load time and displayed in the admin interface.
+
+```python
+NAME = ''          # General reference name (required)
+SLUG = None        # Used in URLs and setting keys; auto-generated from NAME if not set
+TITLE = None       # Human-friendly display name; falls back to NAME
+AUTHOR = None      # Plugin author; falls back to git commit info
+PUBLISH_DATE = None  # ISO 8601 date string; falls back to git commit date
+WEBSITE = None     # URL shown in the plugin overview — provide this so users can file issues
+VERSION = None     # Semver string recommended; increase major with each InvenTree major release
+MIN_VERSION = None # Lowest InvenTree version this plugin supports
+MAX_VERSION = None # Highest InvenTree version this plugin supports
+LICENSE = None     # SPDX licence identifier
+```
+
+<Tip>
+  Always set `WEBSITE` so users know where to report issues or find documentation. At a minimum, point it at your GitHub repository.
+</Tip>
+
+## Adding functionality with mixins
+
+Mixins are imported from `plugin.mixins`. This import path is stable across InvenTree releases:
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import ActionMixin, SettingsMixin
+```
+
+Here is the canonical simple example from the InvenTree source code — a plugin that exposes a custom action at `/api/action/sample/`:
+
+```python
+from plugin import InvenTreePlugin
+from plugin.mixins import ActionMixin
+
+
+class SampleActionPlugin(ActionMixin, InvenTreePlugin):
+    """Use docstrings for everything."""
+
+    NAME = "SampleActionPlugin"
+    ACTION_NAME = "sample"
+
+    AUTHOR = "Sample Author"
+    DESCRIPTION = "A very basic plugin with one mixin"
+    PUBLISH_DATE = "2222-02-22"
+    VERSION = "1.2.3"
+    WEBSITE = "https://example.com/"
+    LICENSE = "MIT"
+
+    def perform_action(self):
+        print("Action plugin in action!")
+
+    def get_info(self):
+        return {
+            "user": self.user.username,
+            "hello": "world",
+        }
+
+    def get_result(self):
+        return True  # This is returned to the client
+```
+
+## Plugin discovery
+
+InvenTree discovers plugins from two sources at startup:
+
+### Entry points (recommended for packages)
+
+When you distribute your plugin as a Python package, expose the plugin class via the `inventree_plugins` entry point. InvenTree scans all installed packages for this entry point on startup.
+
+<CodeGroup>
+
+```ini setup.cfg
+[options.entry_points]
+inventree_plugins =
+    MyPlugin = my_plugin.core:MyPluginClass
+```
+
+```python setup.py
+import setuptools
+
+setuptools.setup(
+    name='my-inventree-plugin',
+    # ...
+    entry_points={
+        "inventree_plugins": [
+            "MyPlugin = my_plugin.core:MyPluginClass"
+        ]
+    }
+)
+```
+
+```toml pyproject.toml
+[project.entry-points.inventree_plugins]
+MyPlugin = "my_plugin.core:MyPluginClass"
+```
+
+</CodeGroup>
+
+### Local file discovery
+
+Place a `.py` file in `data/plugins/` (or the directory set by `INVENTREE_PLUGIN_DIR`). InvenTree imports all Python files found there. No entry point configuration is needed for local files.
+
+## Development guidelines
+
+Following these conventions will make your plugin easier to maintain and less likely to break across InvenTree upgrades:
+
+- **Keep it small** — more than ~1000 lines of code usually means the plugin is doing too much.
+- **Use mixins** — they have high test coverage and stable interfaces. Avoid reimplementing functionality they already provide.
+- **Avoid private APIs** — any function whose name starts with `_` is internal and may change without notice.
+- **Use stable import paths** — always import from `plugin` and `plugin.mixins`, not from deeper internal modules.
+- **Do not use `__init__` for settings access** — `get_setting` and `set_setting` cannot be called during `__init__`.
+- **Pin against the stable branch if you use `AppMixin`** — custom Django migrations can conflict when InvenTree adds its own.
+
+## Testing your plugin
+
+### Local editable install
+
+Install the plugin in editable mode so that changes are reflected immediately without reinstalling:
+
+```bash
+pip install --editable .
+```
+
+The InvenTree development server will detect code changes and reload the plugin automatically.
+
+### Running tests
+
+The InvenTree test suite uses Django's standard test runner. You can run tests for your plugin the same way:
+
+```bash
+# From the InvenTree source directory
+python manage.py test plugin.samples.integration --verbosity 2
+```
+
+For plugins distributed as separate packages, write your own test suite using Django's `TestCase` or `SimpleTestCase` and run it against an InvenTree development instance.
+
+### Using GitHub Actions
+
+Schedule regular CI runs against the InvenTree Docker image to catch regressions early:
+
+```yaml
+# .github/workflows/test.yml
+on:
+  schedule:
+    - cron: '0 6 * * 1'  # Every Monday at 06:00 UTC
+  push:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run tests against latest InvenTree
+        run: docker run inventree/inventree:latest python manage.py test
+```
+
+## Packaging and publishing to PyPI
+
+The recommended distribution format is a [PEP 561](https://peps.python.org/pep-0561/) compliant package published to the Python Package Index.
+
+### Recommended project structure
+
+```
+my-inventree-plugin/
+├── my_plugin/
+│   ├── __init__.py
+│   ├── core.py          # InvenTreePlugin subclass
+│   └── templates/       # Optional: Django templates
+├── MANIFEST.in          # Required if you include non-Python files
+├── pyproject.toml       # Or setup.cfg / setup.py
+└── README.md
+```
+
+### Including static and template files
+
+If your plugin ships templates or static assets, include them explicitly:
+
+```ini MANIFEST.in
+recursive-include my_plugin/templates *
+recursive-include my_plugin/static *
+```
+
+And set `include_package_data = True` in your `setup.cfg` or `pyproject.toml`.
+
+### Publishing
+
+Follow the [PyPA packaging guide](https://packaging.python.org/en/latest/tutorials/packaging-projects/) to build and upload your package:
+
+```bash
+# Build the distribution
+python -m build
+
+# Upload to PyPI
+python -m twine upload dist/*
+```
+
+<Tip>
+  Tag your GitHub repository with both `inventree` and `inventreeplugins` to make it easier for users to find your plugin. A discovery mechanism using these tags is on the InvenTree roadmap.
+</Tip>
+
+After publishing, users can install your plugin with:
+
+```bash
+pip install my-inventree-plugin
+```
+
+Or by adding `my-inventree-plugin` to their `plugins.txt` file.
+
+## Using private registries
+
+If you need to distribute through a private GitHub or GitLab repository, use the Releases feature and point `plugins.txt` at the latest release endpoint:
+
+```text plugins.txt
+git+https://github.com/myorg/private-plugin.git@latest
+```
+
+This ensures the `invoke update` workflow installs the latest release automatically.
